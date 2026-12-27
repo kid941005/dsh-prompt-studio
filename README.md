@@ -1,367 +1,261 @@
 # dsh-prompt-enhance
 
-[![CI](https://github.com/rongxingda/dsh-prompt-enhance/actions/workflows/ci.yml/badge.svg)](https://github.com/rongxingda/dsh-prompt-enhance/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/dsh-prompt-enhance)](https://www.npmjs.com/package/dsh-prompt-enhance)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+![DeepSeek Harness plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f46e5)
 
-**Prompt enhancement for the [DeepSeek Harness](https://github.com/deepseek-ai) web GUI** — one click turns a rough composer draft into a well-structured prompt: explicit role and goal, executable steps, output format, acceptance criteria, and edge cases. Your intent is never changed, nothing is fabricated, and the original draft is always preserved.
+**Prompt rewriting and smart composer enhancements for the [DeepSeek Harness](https://github.com/deepseek-ai) web GUI — in one plugin.**
 
 English | [简体中文](./README.zh-CN.md)
 
+This repository builds on [rongxingda/dsh-prompt-enhance](https://github.com/rongxingda/dsh-prompt-enhance) and integrates the composer enhancement suite extracted from `dsh-codex-ui`. One package, one `prompt-enhance` entry, two groups of capabilities:
+
+- **Prompt enhancement** — turn a rough draft into a structured prompt, compare before/after, then apply, copy, or undo.
+- **Composer enhancements** — inline input prediction, input history recall, and resizable composer width handles.
+
+> **Installation note:** This enhanced edition is distributed from this GitHub repository. The npm package named `dsh-prompt-enhance` is the upstream project and does not include these composer enhancements.
+
 ---
-
-## Why
-
-Good agent prompts state *who the model should be*, *what to deliver*, *in what format*, and *how success is judged*. Most drafts don't. This plugin adds a **WorkBuddy-style "enhance" affordance** to the dsh composer: it sends your draft through a low-temperature rewrite pass (via the harness's own LLM service), shows the result next to the original, and lets you apply, copy, or discard it. Undo is one click away, and every failure path leaves your draft exactly as you typed it.
 
 ## Features
 
-| | |
+| Capability | What you get |
 |---|---|
-| ✨ **Composer button** | A small button in the input box's tool row (next to the send button), always at hand |
-| 🔀 **Preview panel** | Original vs. enhanced side by side, with model name and elapsed time |
-| ↩️ **One-click undo** | After applying, a quiet bar above the composer restores the original draft |
-| ⌨️ **Shortcut** | Default `Ctrl+Alt+E`, fully configurable, acts on the composer you are working in |
-| 💬 **`/enhance` command** | Rewrite any text from the slash-command plane; the result never enters model history |
-| 🧠 **Model routing** | Settings pair → current session model → harness default model, in that order |
-| 🔑 **Zero credential setup** | Calls ride the harness LLM service; keys come from the harness credential store |
-| ⚙️ **Live settings** | Every knob (model override, temperature, budgets, system prompt, shortcut) hot-applies from Settings → 插件配置 |
-| 🛡️ **Draft safety** | Empty, over-length, images-only, and command-chip inputs are rejected locally; upstream failures are mapped to readable messages; the draft is never mutated on failure |
-| ⌨️ **Inline prediction** | Ghost suggestions while typing (at the caret) or on an empty composer; `Tab` accepts, `Alt+↓` cycles candidates, `Esc` dismisses; three modes: Off / Continuation only / Prediction & continuation |
-| 🧭 **Prediction model** | Follows the current session by default, or pick a dedicated lightweight model to cut latency and token cost |
-| 🕘 **Input history recall** | `↑` / `↓` inside the composer walks previously submitted inputs; scope is the current session (default) or the current workspace (shared by sessions with the same cwd) |
-| ↔️ **Width handles** | Drag either side of the new-session composer to resize it, reusing the host's width preference; always on, independent of the prediction switch |
+| **Prompt enhancement** | ✨ button beside the send button or `Ctrl+Alt+E`; streaming preview; side-by-side original and rewritten text; apply back, copy, cancel, retry, and one-click undo. |
+| **Slash command** | `/enhance <text>` rewrites text from the command plane; the result is copyable and never enters conversation history. |
+| **Inline prediction** | Grey ghost suggestions while typing after a pause or on an empty composer. `Tab` accepts, `Alt+↓` cycles candidates, `Esc` dismisses. Modes: Off, Continuation only, Prediction & continuation. |
+| **Prediction model** | Follow the current session by default, or choose a dedicated lightweight model (and reasoning effort) just for prediction. |
+| **Input history recall** | `↑` / `↓` inside the composer browses previously submitted inputs, scoped to the current session (default) or shared across sessions in the current workspace (same cwd). |
+| **Width handles** | Drag either side of the new-session composer to resize it; the width preference persists. Available even when prediction is off. |
+| **Live settings** | Model routes, budgets, prompt strategy, shortcut, prediction tuning, and history scope are editable in the plugin settings page and take effect on the next request or status check without a restart. |
+| **Safe by default** | Draft is never modified on failure; over-length input is rejected instead of silently truncated; credentials come from the harness LLM service. |
 
-![The preview panel running in dsh web: original and enhanced prompt side by side with model info, fill-back and copy actions](https://raw.githubusercontent.com/rongxingda/dsh-prompt-enhance/main/docs/evidence-prompt-enhance-panel.png)
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Composer draft] --> B{Local guards<br/>empty / length / chips / busy}
-    B -- pass --> C["POST /prompt-enhance/enhance<br/>(loopback-fenced host route)"]
-    B -- reject --> P[Preview panel:<br/>readable error, draft untouched]
-    C --> D["ctx.llm.stream<br/>rewrite with system strategy"]
-    D --> E[Normalize:<br/>strip fences, trim, refuse empty]
-    E --> F[Preview panel:<br/>original / enhanced]
-    F -- Apply --> G["setDraft(enhanced)<br/>original pushed to undo stack"]
-    F -- Cancel / Copy --> H[Draft untouched]
-    G --> U[Undo bar: one click restores]
-```
-
-The plugin is one npm package with two halves, following the dsh plugin conventions:
-
-- **Host half** (`exports "."`, Node): declares the `prompt-enhance` settings schema (schemastery, every field marked `.volatile()` — the host's `describe()` **drops any entry with no volatile field**, so that mark is both what makes the config page appear and the contract for "edits apply to the next request"; the plugin **re-reads it on every request** instead of caching the boot snapshot), registers the `POST /prompt-enhance/enhance` route on the shared webserver (loopback-fenced, body-capped), and the `/enhance` slash command. The model call goes through `ctx.llm.stream` with a normalized output pass — the same auxiliary-call discipline the harness applies to session titles: deadline + caller cancellation rechecked during and after the stream, terminal-finish validation, tool-call rejection.
-- **Browser half** (`exports "./client"`): registers the enhance button into the `conversation.input.right` slot and the undo bar into `conversation.input.dock`, binds a live mirror of the settings namespace, and installs the global shortcut. All copy is localized (zh/en) through the harness locale system.
+![The prompt enhancement preview panel: original and enhanced prompt side by side with model info, apply and copy actions](./docs/evidence-prompt-enhance-panel.png)
 
 ## Requirements
 
-- `dsh >= 0.1.1-rc.2 < 0.5.0-0` — the range states what has actually been exercised, not an open-ended promise.
-- Boot-verified on `0.1.1-rc.2`, `0.1.2-alpha.3`, `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.5`, and **`0.2.2-rc.5`**, and contract-/gate-verified against **`0.2.3-alpha.4`** and **`0.3.0-rc.4` / `0.3.0-rc.5`** (layer mounts, enhance route answers, client bundle builds; on alpha the plugin takes the newer `ctx.settings.installSection` registration path, and on `0.2.0-rc.2+` it passes the runtime's plugin-compatibility gate). `0.2.1-rc.5` was checked by diffing every `@deepseek-ai/dsh-*` package the plugin builds against: apart from `dsh-client-ui-conversation`, whose `lib/` gained a View-tabs More menu and a `whenDraftExists` option on draft initialization, the published trees are **byte-identical** to `0.2.1-rc.2`, and none of the additions touch a contract this plugin uses. On a temporary profile at `rc.5` the plugin composed into the loader tree, `/prompt-enhance/enhance` answered with a real model result, `/enhance-stream` emitted live SSE deltas, and the host's own schema dump showed the entry as `config100` with **every field carrying `x-cordis.volatile`** — 16 of 16 on that run, 17 of 17 once `reasoningEffort` landed — the exact condition `SettingsForms.describe()` checks before it renders a page. The `0.2.1-rc.2` check is a **real-host end-to-end smoke**: with the local build installed into a temporary profile, the enhance route returned a real model result; setting that profile's `maxInputChars` to `300` made a 400-character draft fail with `422 {count: 400, max: 300}`, and after editing the same profile to `20000` — **without restarting** — the identical draft went through, so a settings edit reaches the *next* request instead of staying at the boot-time snapshot. The `0.2.0-rc.2` checks include the **dsh desktop application** — the environment this plugin is normally used in. On a `0.2.x` runtime expect some *other* plugins to disappear from the UI: the gate skips any bundle whose `peerDependencies` pin an older `@deepseek-ai/dsh-*` range (observed: `dshmarket`, `dsh-find-plugin`, `dsh-better-sidebar`). The harness has broken several of the APIs this plugin touches: `@deepseek-ai/dsh-settings` changed its registration entry between the two early lines, from `0.1.5-rc.3` the settings service became `SettingsForms` (no synchronous `get`), and `0.2.x` **deleted the `installSettingsSection` / `settingsNamespace` exports outright**; `dsh-agent-default-model` moved the harness default model behind its own `ctx.agentDefaultModel.currentSelection()` service; and the browser-side settings mirror moved from `ctx.settingsScope` to `ctx.configForms`. The plugin probes every generation at runtime and adapts, no configuration needed.
-- **`0.2.2-rc.5`** (npm `latest` from 2026-11-18) runs the 0.3.4 build **unchanged**: `typecheck` clean, 24 files / 256 cases green, and a rebuild reproduces the released `lib/` byte for byte — this line needed no version of its own. The plugin builds against 11 `@deepseek-ai/dsh-*` packages; diffing their `0.2.1-rc.5` and `0.2.2-rc.5` tarballs leaves `InputActions.setDraft(text: string)`, the `conversation.input.right` / `.dock` slots, the entire `dsh-settings` type tree, and `GenerateOptions` (`temperature`, `reasoningEffort`, `maxTokens`, `sessionId`) **unchanged** — what was added on this line is an `llm/models-updated` event and model-badge metadata the plugin never reads. The one contract that moved is `InputState.phase`, which gained `'sending'`; the button guard is `phase !== 'plain'`, so the new value **fails closed** instead of being mistaken for an idle composer. In a real host the layer mounted, `/prompt-enhance/enhance` returned a rewritten draft in 2.5 s, `/enhance-stream` emitted live deltas, and the schema dump showed the entry with **17 of 17 fields volatile** (listed as `config125` on that build — the `$defs` index is generated per build and is evidence, not a stable name). Two harness behaviours changed around the composer and are worth knowing: the draft is cleared only once the host acknowledges the message and the composer stays read-only while sending, and attachments now upload as soon as they enter the composer — the plugin already declines to enhance while any attachment is present.
-- **`0.3.0-rc.4` / `0.3.0-rc.5`** (current npm `latest` / `next`): the build and test gates now compile and run against `@deepseek-ai/dsh-*@^0.3.0-rc.4` (`0.3.0-rc.5`), `@deepseek-ai/cordis@^4.2.1`, `@deepseek-ai/schemastery@3.20.1`, and **React 19.3** (`@types/react` `~19.3.0`, matching the client runtime move from React 18 to React 19 in `0.2.3-alpha.2`). `@deepseek-ai/dsh-client-ui-slots` type imports target the `/client` entry, `@deepseek-ai/dsh-session-store` replaces `@deepseek-ai/dsh-session` in devDependencies, and `lib/` rebuilds with **19 of 19 fields volatile** (including `promptStyle`), stamps `purpose: 'prompt-enhance'` on every `ctx.llm.stream` call, and tolerates sparse live config sections by falling back absent fields to `DEFAULT_CONFIG`.
-- **`0.4.0-rc.1`** (current npm `next`, up from `0.4.0-alpha.1`): build and test gates now compile and run against `@deepseek-ai/dsh-*@^0.4.0-rc.1`, `@deepseek-ai/cordis@^4.3.0`, `@deepseek-ai/schemastery@^3.18.5 || ^3.20.2-alpha.3` (resolved to `3.21.0`), and **React 19.3**. Diffing all 15 `@deepseek-ai/*` packages between `0.4.0-alpha.1` and `0.4.0-rc.1` shows 9 packages byte-identical in `.d.ts` (including `dsh-settings`, `dsh-host-webserver`, `dsh-session-store`, `dsh-app-boot`, `dsh-client-ui-slots`, and `schemastery`), and only additive / internal refactors in the remaining 6 (`dsh-client-ui-conversation`, `dsh-llm`, `dsh-commands`, `dsh-typert-protocol`, `dsh-client-locale`, `cordis`). Runtime contracts (`conversation.input.right` / `.dock`, `resolveDraftInput`, `restoreCommand`, `InputState.phase`, `PeerScope`, `LlmRequestPurposeMap`, `MessageSourceMap`, `evaluatePluginCompatibility`, `readPluginMeta`) remain intact, and `lib/` rebuilds byte-identically with 25 files / 292 cases green. With composer enhancements integrated the suite has 27 files / 306 cases green (see "Composer enhancements" above and "Development" below).
-- The ceiling covers the whole `0.4.x` line (including its prereleases), while `< 0.5.0-0` excludes untested `0.5.x` releases and prereleases alike. Top-level `engines.dsh` **is enforced** by `@deepseek-ai/dsh-app-boot`: the host's boot preflight marks a mismatched entry `disabled = true`, and only an explicit exemption / `--accept-risk` gets past the refusal. A wrong range means the plugin does not load — not that it loads with a warning.
-- Node `^22.19.0 || >=24.0.0` (for building from source)
-- Browser peers `react` / `react-dom` (`^18.2.0 || ^19.0.0`, covering React 18 on `dsh <= 0.2.2` and React 19 on `dsh >= 0.2.3-alpha.2`) come from the web shell's module registry. The host-half module `@deepseek-ai/dsh-llm` is a **runtime module supplied by the dsh host and is not installed from npm** (the `lib/` bundles keep every package import external), so it is declared as an *optional* peer: an install that does not provide it produces no warning, and the plugin reports a normal error at enhance time rather than failing to load.
+- **DeepSeek Harness**: `engines.dsh` declares `>=0.1.1-rc.2 <0.5.0-0`.
+- **Integrated edition baseline**: development and tests run against DSH `0.4.0-rc.1` packages, Cordis `4.3`, and React 19.3.
+- **Node.js** (building from source only): `^22.19.0 || >=24.0.0`.
+- No separate API key is configured here: model calls use the providers and credentials already configured in DeepSeek Harness.
 
-| | |
-|---|---|
-| dsh | `>= 0.1.1-rc.2 < 0.5.0-0` |
-| Node | `^22.19.0 \|\| >=24.0.0` |
-| Plugin | `0.4.x` |
+The built host and client bundles are committed under `lib/`, so installing from GitHub does not require a local build.
 
 ## Install
 
-From npm (recommended):
+### From GitHub (recommended)
 
 ```bash
-dsh plugin --profile web add dsh-prompt-enhance
-# restart dsh web
+dsh plugin --profile web add github:kid941005/dsh-prompt-enhance
+# Restart dsh web (or the desktop app).
 ```
 
-From GitHub (the built `lib/` is committed, so no local build happens):
+Replace `web` with your profile name, for example `desktop`.
+
+### From a local checkout
 
 ```bash
-dsh plugin --profile web add github:rongxingda/dsh-prompt-enhance
+git clone https://github.com/kid941005/dsh-prompt-enhance.git
+cd dsh-prompt-enhance
+npm install
+npm run build
+dsh plugin --profile web add link:<absolute-path-to-checkout>
+# Restart dsh web.
 ```
 
-From a local checkout (for development — changes rebuild + restart take effect):
-
-```bash
-git clone https://github.com/rongxingda/dsh-prompt-enhance.git
-cd dsh-prompt-enhance && npm install && npm run build
-dsh plugin --profile web add link:C:\path\to\dsh-prompt-enhance
-```
-
-Uninstall:
+### Uninstall
 
 ```bash
 dsh plugin --profile web remove dsh-prompt-enhance
-# check the profile's package.json `dsh.profile.bundles` array for a leftover
-# "dsh-prompt-enhance" row and remove it if present, then restart dsh web
+# Restart dsh web.
 ```
+
+If your DSH version leaves a stale entry behind, check the profile's `package.json` → `dsh.profile.bundles` and remove the `dsh-prompt-enhance` row.
 
 ## Usage
 
-**Composer button / shortcut** — type (or leave) a draft, hit ✨ or `Ctrl+Alt+E`:
+### Prompt enhancement
 
-1. Local guards run first: empty drafts, over-length drafts (never auto-truncated — that would change your meaning) and images-only drafts are refused with a clear message. A **file-reference** chip in the draft is refused too (filling back would destroy it); a **command** chip at the start (e.g. `/计划`) is not — only the text after the token is enhanced, and the token is kept in front of the result.
-2. The preview panel opens with a cancellable spinner. Your draft stays untouched — the hint says so.
-3. The result phase shows both texts side by side. **Apply** fills the enhanced text back and raises the undo bar; **Copy** puts it on the clipboard; **Cancel** (or `Esc`, or clicking the overlay) discards everything.
-4. The undo bar sits above the composer: one click restores the original. If you keep typing after applying, the bar quietly retires itself so stale text can never overwrite newer edits. Undo entries live **only in the current page's memory** (up to 3 per session) — a page reload, a web restart, or a session switch clears them.
+1. Type a draft and click the ✨ button or press `Ctrl+Alt+E`. You can also run `/enhance <text>` from the slash menu.
+2. Local guards run first: empty drafts, images-only drafts, drafts with file-reference chips, and over-length drafts are rejected with a clear message. Over-length input is never auto-truncated. A leading command chip such as `/plan` is supported: only the text after it is rewritten and the chip is restored on apply and undo.
+3. The preview panel opens with a cancellable spinner. The draft stays untouched until you apply a result.
+4. The result phase shows the original and enhanced prompt side by side, with model name and elapsed time. Choose **Apply** to fill it back, **Copy** to put it on the clipboard, or **Cancel** / `Esc` to discard.
+5. After applying, the undo bar above the composer restores the original with one click. Undo entries live only in the current page's memory (up to 3 per session) and clear on reload/restart or when that session's composer unmounts. If you keep typing after applying, the undo entry retires so stale text cannot overwrite newer edits.
+6. `/enhance <text>` renders a copyable result in the command plane and does not enter the model's context. Use the button or shortcut to enhance the composer draft itself.
 
-**`/enhance <text>`** — rewrite any text from the slash menu. The result renders in the command plane (copyable) and never enters the conversation history or the model's context. To enhance the *composer draft itself*, use the button or shortcut — the draft lives in the browser. Cancelling a running `/enhance` follows the harness command plane; if the client offers no cancel affordance, the call simply runs to completion or times out.
+**Rewrite model routing:** explicit `provider` + `model` pair → the model recorded by the current session → the harness default model (`agent-default-model`). If none resolves a route, the panel reports an actionable error instead of guessing.
 
-**Language consistency**: the strategy instructs the model to mirror the input language (Chinese in → Chinese out). This is a best-effort instruction, not a hard guarantee.
+### Composer enhancements
 
-**Composer enhancements** — shipped in the same package as prompt enhancement and configured from the **Settings → 输入框增强** card:
+Open the plugin settings section **Input Enhancements** (Settings → Plugins → `prompt-enhance` → Input Enhancements in the web GUI).
 
-- **Inline prediction** — three modes: `Off`, `Continuation only` (continue at the caret after a typing pause), and `Prediction & continuation` (default: also speculate the next input on an empty composer). Press `Tab` to accept a suggestion, `Alt+↓` to cycle candidates, `Esc` to dismiss. With prediction off the browser sends no prediction requests at all. Prediction reads the most recent messages of the current session (bounded by the message/character budgets) and makes a billable LLM call; turn the mode off when you do not want that conversation context sent to the prediction model.
-- **Prediction model** — follows the active session model by default, or choose a lighter model just for prediction in the card (independent of the enhancement `provider`/`model`, mapped from `composerProvider` / `composerModel`).
-- **History recall scope** — `Current session` (default) recalls only inputs submitted in this session; `Current workspace` shares them across sessions with the same working directory (cwd). Press `↑` / `↓` in the composer to browse; history is kept in page memory and is not persisted to plugin storage.
-- **Width handles and styles** — the composer width is initialized (narrowest default 640px, an existing valid preference is never reset) and the two drag handles on the new-session page stay active even when prediction is off.
+#### Inline prediction
 
-When `composerPrediction` is `auto` (the default) and an external prediction plugin is active in the Profile (such as `@michengai/dsh-codex-ui`'s `codex-ui-composer` or `dsh-composer-predictions`), the built-in prediction yields automatically to avoid duplicate calls and `Tab` conflicts; set it to `on` to take over.
+- **Off** — no prediction requests are sent.
+- **Continuation only** — after a typing pause, suggest how to continue at the caret.
+- **Prediction & continuation** (default) — also speculate the next input on an empty composer.
+- Press `Tab` to accept the ghost suggestion, `Alt+↓` to cycle candidates, and `Esc` to dismiss.
+- Prediction reads bounded recent context from the current session and makes a billable LLM call. The limits are `composerMaxMessages`, `composerMaxChars`, and `composerMaxToolNotes`. Turn prediction off when you do not want that context sent to the prediction model.
+
+#### Prediction model
+
+Choose a route in the prediction model picker inside the Input Enhancements card. The picker is stored per browser and sent with each prediction request; its route takes precedence over the host config. The default option follows the current session.
+
+Prediction route precedence: **per-browser picker route → `composerProvider` / `composerModel` → current session model → harness default model**.
+
+#### Input history recall
+
+- Press `↑` / `↓` inside the composer to browse previously submitted inputs.
+- **Current session** (default) recalls only this session's inputs.
+- **Current workspace** also recalls inputs from other sessions with the same working directory (cwd).
+- History is stored in this browser's `localStorage` (falling back to page memory if storage is unavailable); it is not uploaded to the plugin server or saved in the Profile.
+
+#### Width handles
+
+The new-session composer exposes draggable handles on both sides. Width initializes to a minimum default of 640px and preserves an existing valid preference. Handles stay active while the plugin is enabled, even when prediction is off.
 
 ## Configuration
 
-Everything lives in the `prompt-enhance` settings namespace, edited from the web GUI's **Settings → 插件配置** page. Changes apply to the very next call — no restart. Every enhancement is one billable LLM call: `reasoningEffort` and `maxOutputTokens` bound how many tokens it spends, and the host-side concurrency/rate caps bound how often calls can be made.
+All fields live in the `prompt-enhance` settings namespace and are edited from the web GUI's plugin configuration page. Values are re-read on each request/status check, so changes apply without restarting. `enabled: false` is the master switch: it hides/disables prompt enhancement and also tears down composer enhancements, including prediction, history recall, and width handles.
+
+### Prompt enhancement settings
 
 | Field | Default | Description |
 |---|---|---|
-| `enabled` | `true` | Master switch; off hides the button and disables every trigger |
-| `provider` + `model` | empty | Explicit route override; must be filled as a **pair** (or both empty to follow the current session model) |
-| `temperature` | `0.3` | Low temperature keeps the rewrite faithful to the original |
-| `reasoningEffort` | `off` | Reasoning budget sent with the call: `off` / `low` / `high` / `inherit` (omit the field and follow the model's own default). A rewrite is a short, well-specified task, so the model's default budget is pure waste — measured on one and the same draft: `high` spent **2897** output tokens where `off` spent **252**, an 11× difference for the same rewrite. Models that declare no reasoning capability are handled: the harness rejects an explicit effort with `UNSUPPORTED_REASONING_EFFORT`, and the call is retried once with the field omitted, so this setting never breaks such a route |
-| `maxOutputTokens` | `8192` | Output token budget of one enhancement call |
-| `maxInputChars` | `12000` | Input character cap (counted in Unicode code points — an emoji is one character); over-limit drafts are **rejected, never truncated** |
-| `timeoutMs` | `60000` | End-to-end deadline of one call |
-| `promptStyle` | `structured` | Built-in rewrite preset used when `systemPrompt` is empty (or in `extend-default` mode): `structured` (default six-part template: role, context, steps, format, acceptance criteria, boundaries) or `concise` (high-density: goal & deliverable + acceptance criteria required; role, context, steps, format, and boundaries added only on demand) |
-| `systemPrompt` | built-in strategy | Custom strategy text; how it combines with the built-in strategy is set by `strategyMode` |
-| `strategyMode` | `replace-default` | How a custom strategy combines with the built-in one: `replace-default` **swaps it out entirely** (backward compatible, but the built-in hard rules — preserve intent, never fabricate, body-only output, language mirroring — are not retained and must be carried into your own text); `extend-default` **appends your text after the built-in strategy**, keeping those rules in force |
-| `shortcut` | `ctrl+alt+e` | Global shortcut spec (at least one modifier + one alphanumeric/function key — bare keys are ignored so normal typing can never be swallowed); empty disables it |
-| `maxConcurrent` | `2` | Concurrency cap **within a single host process**; extra requests answer `429` (`concurrency-limit`). The browser UI admits exactly one in-flight request (a single preview panel), so this cap mainly protects the `/enhance` command plane and multi-client callers |
-| `rateLimitPerMinute` | `10` | Sliding-window rate cap per minute, **within a single host process**, counting **successful calls only** — failures (timeout / upstream error / cancellation) never consume the window, so a run of failures cannot rate-limit you out; extra requests answer `429` (`rate-limit`) with a `Retry-After` in seconds |
-| `streaming` | `true` | Show the model's output as it streams instead of waiting for the whole rewrite — **display-only**, the final text is still the normalized full result, and the client transparently falls back to the one-shot JSON route when the host or network does not support `text/event-stream` |
-| `contextAware` | `true` | Read the current conversation's recent history and use it to ground the rewrite (resolve pronouns, fill in stated constraints, mirror the established stack and terminology). With no session, no history, or this switch off, the call degrades to the original single-prompt enhancement — context is an optimization, never a prerequisite. **Privacy:** the assembled history snippet is sent to the configured LLM alongside the draft — if the conversation contains secrets, tokens, or other sensitive content, switch `contextAware` off (or scope the conversation before enhancing). |
-| `contextMaxMessages` | `8` | Context window breadth — how many recent `user`/`assistant` turns may ground the rewrite; `0` admits none |
-| `contextMaxChars` | `4000` | Context window depth — character budget of the assembled history snippet, spent newest-first so the most recent turns win when the budget is tight; `0` admits none |
-| `trustedHosts` | `[]` | **Legacy-host opt-in (`dsh <= 0.2.2`)** — extra bare `host` or `host:port` authorities (e.g. `dsh.example.com`, `192.168.1.10:3080`; no scheme, path, wildcard, or loopback literal) admitted when accessing `dsh web` through a reverse proxy or over a LAN. On **`dsh >= 0.2.3`**, leave this empty: the host webserver authenticates requests (including host `--trusted-host` and owner token/cookie) and passes a verified `peer` directly. **Security note:** legacy `dsh <= 0.2.2` plugin routes carry no route-level auth token, so only add hosts behind an authenticated proxy that forwards the original `Host` header |
-| `composerPrediction` | `auto` | Site-level policy for inline prediction: `auto` yields when an external prediction plugin is detected, `on` forces the built-in predictor, `off` disables the prediction engine (history recall and width handles keep working). The master `enabled: false` disables everything including composer enhancements; with prediction off the browser sends no prediction requests |
-| `composerProvider` + `composerModel` | empty | Dedicated route for prediction; must be filled as a **pair**, both empty follows the current session model. Independent of `provider`/`model` used by enhancement |
-| `composerReasoningEffort` | `inherit` | Reasoning budget for prediction calls: `inherit` (omit the field and follow the model default) / `off` / `low` / `high` / `max`. Keep the default or `off` for lower latency |
-| `composerMaxOutputTokens` | `1024` | Output token budget of one prediction call, `16`–`4096` |
-| `composerTimeoutMs` | `20000` | End-to-end deadline of one prediction call in milliseconds, `1000`–`120000` |
-| `composerMaxMessages` | `10` | Number of recent current-session messages prediction may read, `2`–`40` |
-| `composerMaxChars` | `8000` | Character budget of the session context sent with a prediction, `500`–`40000` |
-| `composerMaxSuggestions` | `3` | Number of prediction candidates, `1`–`5`; cycle with `Alt+↓` |
-| `composerMaxToolNotes` | `6` | Maximum number of tool-call notes attached to prediction context, `0`–`20`; `0` sends none |
-| `provider` + `model` values | — | Match the harness settings: each key under `llm-pi-ai.providers` (e.g. `zhipu`, `muyuu`) is a provider and each `models[].id` under it (e.g. `glm-5.3-flash`) is a model. Example pair: `provider: zhipu` + `model: glm-5.3-flash` |
+| `enabled` | `true` | Master switch for the whole plugin. `false` disables prompt enhancement and all composer enhancements. |
+| `provider` + `model` | empty | Explicit rewrite route override. Fill both as a pair, or leave both empty to follow the current session model. |
+| `temperature` | `0.3` | Rewrite sampling temperature, `0`–`1`. Low keeps the rewrite faithful. |
+| `reasoningEffort` | `off` | Reasoning budget for rewrite calls: `off` / `low` / `high` / `inherit` (`inherit` omits the field and follows the model default). If a model rejects an explicit effort with `UNSUPPORTED_REASONING_EFFORT`, the call is retried once without the field. |
+| `maxOutputTokens` | `8192` | Output token budget for one rewrite call. |
+| `maxInputChars` | `12000` | Input cap in Unicode code points. Over-limit drafts are rejected with exact counts, never truncated. |
+| `timeoutMs` | `60000` | End-to-end deadline for one rewrite call, in milliseconds. |
+| `promptStyle` | `structured` | Built-in rewrite preset: `structured` (role, context, steps, format, acceptance criteria, boundaries) or `concise` (goal + deliverable + acceptance criteria required; other sections added only when needed). |
+| `systemPrompt` | empty (built-in strategy) | Custom strategy text. How it combines with the built-in strategy is controlled by `strategyMode`. |
+| `strategyMode` | `replace-default` | `replace-default` replaces the built-in strategy entirely. `extend-default` appends your text after the built-in strategy, keeping its hard rules. |
+| `shortcut` | `Ctrl+Alt+E` | Global shortcut for prompt enhancement. Requires at least one modifier plus an alphanumeric/function key; empty disables it. |
+| `maxConcurrent` | `2` | In-flight rewrite cap per host process (`1`–`16`). Extra requests answer `429` (`concurrency-limit`). |
+| `rateLimitPerMinute` | `10` | Successful rewrite calls allowed per minute per host process (`1`–`600`). Extra requests answer `429` (`rate-limit`) with `Retry-After`; failed calls do not consume the window. |
+| `streaming` | `true` | Stream model output into the preview. Display-only: the final applied text is still the normalized full result. Falls back to the one-shot JSON route when SSE is unavailable. |
+| `contextAware` | `true` | Send bounded recent conversation history with the draft so the rewrite can resolve pronouns and constraints. Turn off for sensitive conversations. |
+| `contextMaxMessages` | `8` | Number of recent `user`/`assistant` messages that may ground a rewrite (`0`–`50`). `0` sends none. |
+| `contextMaxChars` | `4000` | Character budget of the history snippet (`0`–`100000`), spent newest-first. `0` sends none. |
+| `trustedHosts` | `[]` | Legacy-host opt-in (`dsh <= 0.2.2`) for reverse-proxy or LAN authorities. Leave empty on `dsh >= 0.2.3`, where the host webserver authenticates routes itself. |
 
-**Model routing precedence:** explicit settings pair → the route recorded in the current session's request header → the harness-wide default model (`agent-default-model`). If none of them names a route (e.g. a fresh session with no default model), the plugin fails with an actionable message instead of guessing.
+**Built-in rewrite strategy:** the default prompt asks for role and goal, context and constraints, executable steps, output format, acceptance criteria, and boundary conditions. Hard rules preserve intent, forbid fabrication (unknowns become explicit placeholders), require body-only output, mirror the input language, and stay within roughly 1–3× the original length. With `strategyMode: replace-default`, a custom `systemPrompt` replaces these rules entirely; use `extend-default` to keep them.
 
-## The built-in enhancement strategy
+### Composer enhancement settings
 
-The default system prompt instructs the model to be a prompt-rewriting expert and to apply what the draft actually needs:
+| Field | Default | Description |
+|---|---|---|
+| `composerPrediction` | `auto` | Profile-level prediction policy: `auto` yields to a detected external prediction plugin, `on` forces the built-in predictor, `off` disables the prediction engine (history recall and width handles keep working). |
+| `composerProvider` + `composerModel` | empty | Host-side dedicated route for prediction calls. Fill both as a pair, or leave both empty to follow the current session. Independent of the rewrite `provider` / `model`. |
+| `composerReasoningEffort` | `inherit` | Reasoning budget for prediction: `inherit` (follow model default) / `off` / `low` / `high` / `max`. Lower effort reduces latency. |
+| `composerMaxOutputTokens` | `1024` | Output token budget for one prediction call, `16`–`4096`. |
+| `composerTimeoutMs` | `20000` | End-to-end deadline for one prediction call, `1000`–`120000` ms. |
+| `composerMaxMessages` | `10` | Recent current-session messages prediction may read, `2`–`40`. |
+| `composerMaxChars` | `8000` | Character budget of session context sent with a prediction, `500`–`40000`. |
+| `composerMaxSuggestions` | `3` | Number of prediction candidates, `1`–`5`. Cycle with `Alt+↓`. |
+| `composerMaxToolNotes` | `6` | Maximum tool-call notes attached to prediction context, `0`–`20`. `0` sends none. |
 
-1. **Role and goal** — state who the assistant acts as and what the deliverable is.
-2. **Context and constraints** — add only what the draft implies; never invent facts, data, names, or requirements.
-3. **Steps** — break vague or multi-part requests into numbered, executable steps.
-4. **Output format** — specify structure, language, length, and style where implied.
-5. **Acceptance criteria** — state how to recognize a correct result.
-6. **Boundary conditions** — list edge cases and what to do when information is missing.
+## Coexistence with other composer plugins
 
-Hard rules: preserve intent exactly (never remove, alter, or contradict user information); never fabricate — insert an explicit placeholder like `(待补充：…)` / `(TBD: …)` for unknown details; keep the scope unchanged; output **only** the rewritten body (no explanations, fences, or pleasantries); mirror the input language; stay within roughly 1–3× the original length; lightly polish already-well-formed prompts instead of inflating them.
+`composerPrediction` controls the built-in predictor at Profile level:
 
-Set `systemPrompt` in the settings to use your own strategy; `strategyMode` decides how it combines. The default `replace-default` is a **complete replacement** — the built-in safety constraints (preserve intent, never fabricate, body-only output, mirror the input language, treat the framed draft as data) are not retained automatically, so your own strategy must include them. Switching to `extend-default` appends your text after the built-in strategy instead, keeping those rules in force.
-
-## Error handling & edge cases
-
-| Case | Behavior |
+| Value | Behavior |
 |---|---|
-| Empty / whitespace / invisible-only draft | Local refusal: "input box is empty" |
-| Draft over `maxInputChars` | Rejected locally and at the route with exact counts; **no auto-truncation** |
-| Images attached but no text | Refused: text-only feature |
-| Command chip at the start of the draft (e.g. `/计划`) | Supported: the token stays out of the rewrite and is put back in front of the result **as a chip, on apply and on undo**; a command with no text after it is refused with its own message |
-| File-reference chips in the draft | Refused: fill-back would destroy the chips |
-| Submitting / busy phase or a request already in flight | Refused with "try again in a moment" |
-| Per-minute cap exceeded | `429` (`rate-limit`) with a `Retry-After` in seconds; the host message names the exact wait. The window counts successful calls only — failures do not consume it |
-| Concurrency cap full | `429` (`concurrency-limit`), no `Retry-After` — a slot frees whenever an in-flight call settles |
-| 3 consecutive failed enhancements | Failure breaker: `429` (`cooldown`) with a 30 s pause and `Retry-After`, so a wrong API key / provider cannot be hammered by a retry loop; caller cancellations do not count, and any success resets the streak |
-| Upstream model failure | Stable codes mapped to readable hints: `AUTH` → check API key, `RATE_LIMIT` → retry later, `QUOTA_EXCEEDED` → check balance, `CONTEXT_WINDOW_EXCEEDED` → shorten input, `NO_ADAPTER`/unconfigured → configure a model |
-| Output reaches `maxOutputTokens` | Refused with a hint to raise the cap or shorten the draft |
-| Route's model declares no reasoning capability | The `UNSUPPORTED_REASONING_EFFORT` refusal is not shown: the effort is dropped and the call retried once. `reasoningEffort: inherit` never sends the field, so it never hits this path |
-| Model returns empty / fence-wrapped / tool-call output | Normalized (fences stripped) or refused; retryable |
-| Timeout | `504`-mapped message with the configured seconds; retryable |
-| Browser tab closed mid-flight | The host route detects the disconnect and aborts the model call |
-| Session switch | Panel state, undo stack, and shortcut targeting are per-session; switching closes the panel and clears its undo entries |
+| `auto` (default) | If an active external prediction plugin is detected in the Profile — `@michengai/dsh-codex-ui` (`codex-ui-composer`) or `dsh-composer-predictions` — built-in prediction yields automatically to avoid duplicate calls and `Tab` conflicts. The settings card shows the conflicting plugin and why prediction is locked. |
+| `on` | Force the built-in predictor on even when another prediction plugin is present. |
+| `off` | Disable the built-in prediction engine completely. History recall and width handles continue to work. |
 
-Every failure surfaces inside the plugin's own panel; the composer draft is never modified by a failed call, so manual input continues undisturbed.
+> **Important:** `auto` only yields the **prediction** feature. History recall and width handles still mount. If the old `@michengai/dsh-codex-ui` composer sub-plugin remains enabled, its copies of those features can render alongside this plugin's and cause duplicate hints or handles. To avoid duplicates, disable the old composer sub-plugin (or the old plugin) and keep one provider. Setting `composerPrediction: on` only forces prediction takeover; it does not prevent duplicate history/width UI.
 
-## Error codes & localization
+## Privacy and security
 
-The host route answers structured errors of the shape `{ code, message?, params? }`: the browser renders its localized primary line from `code` + `params` using the current language dictionary, and `message` — when present — is an optional diagnostic detail (the provider's raw failure text, a config error) shown verbatim beneath the primary line. The `/enhance` command plane has no locale dictionary; a host-side renderer of the same errors produces the Chinese text directly.
-
-| Error code | HTTP status | Browser primary copy (dictionary key) | Params |
-|---|---|---|---|
-| `rejected` | 403 / 413 / 415 / 422 | generic `error.rejected`; with `{ count, max }` it reuses `error.tooLong` | over-length input: `{ count, max }` |
-| `rate-limit` | 429 | `error.rateLimit` | `{ limit, retryAfterSeconds }` |
-| `concurrency-limit` | 429 | `error.concurrencyLimit` | `{ max }` |
-| `cooldown` | 429 | `error.cooldown` | `{ retryAfterSeconds, failures }` |
-| `timeout` | 504 | `error.timeout` | `{ seconds }` |
-| `unconfigured` | 409 | `error.unconfigured` | — |
-| `upstream` | 502 | generic `error.upstream`; with `reason` it uses `error.upstream.{reason}` (`auth` / `invalidCredential` / `rateLimit` / `quota` / `empty` / `contextWindow` / `toolCall` / `maxTokens`) | `{ reason }` |
-| `internal` | 500 / 502 | `error.internal` | — |
-
-## Troubleshooting
-
-**Button missing / shortcut dead**
-Settings → 插件配置 → `prompt-enhance` section: is `enabled` true? Is the plugin installed (`dsh plugin --profile web list`) and `dsh web` restarted? Any apply error in the browser console?
-
-**"No model resolved for the enhancement"**
-Routing follows settings pair → session model → harness default; if all three are empty there is nothing to call. Pair `provider`/`model` in the settings, or send a message in the current session first so it carries a model route. Check the `agent-default-model` settings section.
-
-**Authentication failures**
-The `message` detail line carries the concrete cause (e.g. 401). Check the provider's API key in the harness credential store; quota/balance problems surface as the `quota` hint.
-
-**Paused (429 `cooldown`) after a run of failures**
-That is the failure breaker, not the rate limit: after 3 consecutive failed calls (timeout / upstream error) the route pauses for 30 s so a misconfigured route does not keep hammering the provider. Check the API key and provider/model settings using the detail line in the panel, then retry after the advertised wait. The per-minute `rate-limit` window counts successes only; if you hit `rate-limit` without failures, check whether several profiles/processes are mounted (each counts independently and stacks up) or whether `rateLimitPerMinute` is set too low.
-
-**Poor rewrites (fabrication, dropped requirements, broken formatting)**
-With `strategyMode` set to `replace-default`, a custom `systemPrompt` replaces the built-in strategy entirely — its hard rules (never fabricate, body-only output, mirror the input language) are not retained automatically; carry them into your own text or switch to `extend-default`.
-
-**Behavior changed after upgrading**
-Since 0.1.6 the host no longer sends Chinese primary-line copy: the browser localizes errors by code (`message` is now only a diagnostic detail), and the `rate-limit` window counts successful calls only. No configuration change needed.
-
-## Security model
-
-The enhance route is served by your own dsh host and is **loopback-only by default**, with two explicit remote-access paths depending on your host generation:
-
-- **Host-authenticated admission (`dsh >= 0.2.3`)** — newer hosts run `webserver/authorize` on every registered route by default (`auth: 'required'`), verifying host `--trusted-host` / `Host` / `Origin` / `Sec-Fetch-Site` plus the owner session token/cookie (or remote-relay peer auth) before dispatching and passing a live `peer` scope to the handler. When a `peer` carrying a `principal` identity is present, the plugin trusts that admission directly (any other third-argument shape falls back to the plugin's own fence) — remote/mobile access works out of the box with no extra plugin config, while `enabled`, method, `Content-Type`, body cap, concurrency, and rate-limit guards remain in force.
-- **Socket fence (default on `dsh <= 0.2.2`)** — when no host `peer` is passed and `trustedHosts` is empty, requests from non-loopback addresses are refused (`127.0.0.1` / `::1` only). Note this means *any local process* can call the route on legacy hosts; it carries no user authentication.
-- **Host allowlist & DNS-rebinding defense** — on the default loopback path, the route validates `Host` against `localhost` / `127.0.0.1` / `[::1]` and refuses `Sec-Fetch-Site: cross-site`. Responses are `cache-control: no-store`.
-- **Abuse caps** — an `Origin` gate refuses browser calls from non-local pages, and from pages served by *any other* local port (the origin's port must equal the port the request was addressed to, so a dev tool on `localhost:4000` cannot spend your model quota); the route enforces a concurrency cap (`maxConcurrent`, default 2) and a per-minute rate limit (`rateLimitPerMinute`, default 10), answering `429` beyond either. Both counters live **in a single host process's memory**: multiple processes, a cluster, or several profiles mounting the plugin each count independently, so the global cap would be exceeded — this plugin supports single-process deployments only and ships no shared rate-limit store.
-- **Proxy headers & opt-in `trustedHosts` (`dsh <= 0.2.2`)** — requests carrying `X-Forwarded-For` / `Forwarded` headers are refused by default. If you run an older host (`<= 0.2.2`) behind a reverse proxy or remote relay, you can explicitly list its external `host` or `host:port` in `trustedHosts` (empty by default). Along this opt-in path, `Host` must match an allowlisted authority, `Sec-Fetch-Site: cross-site` is refused, and any browser `Origin` must match `Host` verbatim (exact authority under its scheme). Because `<= 0.2.2` hosts do not attach route-level auth tokens, **always enforce authentication at your reverse proxy/relay** and configure it to forward the original `Host` header (e.g. `proxy_set_header Host $http_host;` in Nginx). Prefer upgrading to `dsh >= 0.2.3` where host-level auth covers the route natively.
-- **Request-level timeouts are the host's and Node's job** — the plugin bounds the body size (including a Content-Length fast reject) and the per-call `timeoutMs`; connection-level timeouts (headers / request timeout / keep-alive) are server-level settings on the shared `http.Server` that a prefix route must not touch, so they fall to the host and Node's defaults (60 s headers / 300 s request).
-- **Prompt-injection boundary** — the draft is framed between `<raw_prompt>` tags, literal framing tags inside the draft (including whitespace-padded spellings) are neutralized, and the strategy prompt treats the framed text as pure data. This lowers the risk of simple tag-escape; prompt-based boundaries are best-effort, not a guarantee. Enhancements run with your own credentials and the result is only ever shown back to you.
-- **Conversation-context data sharing** — when `contextAware` is on (default), the plugin assembles the recent `user`/`assistant` history of the current session (capped by `contextMaxMessages` / `contextMaxChars`) and sends it to the configured LLM alongside the draft. That history may carry secrets the user typed earlier in the session — API keys, tokens, internal hostnames, customer names — which the LLM provider will see verbatim. Treat the switch as the privacy boundary: turn it off (or end the session and start a fresh one before enhancing) when the conversation should not leave the machine. The hard rules on context use in the strategy prompt forbid introducing facts the raw prompt does not support, but they cannot un-share what has already been sent.
+- **Prompt rewrite data flow:** browser → your DSH host → harness LLM service → the configured provider. Nothing is sent anywhere else by the plugin. With `contextAware: true`, a bounded recent history snippet is sent alongside the draft; turn it off when the conversation contains secrets or sensitive data.
+- **Prediction data flow:** when prediction is enabled and active, the browser sends the draft/caret mode plus bounded recent session context (messages and tool notes) to the selected prediction model. This can include earlier sensitive content from the conversation. Choose the prediction model deliberately and switch prediction off when that sharing is not desired. With prediction off, no prediction requests are sent.
+- **History:** input history is saved in this browser's `localStorage` for that origin, not in Profile or plugin-server storage; clear site data to remove it. `Current workspace` shares entries across sessions with the same cwd in this browser.
+- **Credentials:** API keys stay in the harness credential store; this plugin does not store or ask for them.
+- **Route protection:** on `dsh >= 0.2.3` the host webserver authenticates registered routes. On older hosts the rewrite route is loopback-fenced by default; `trustedHosts` is an explicit legacy opt-in for reverse proxies or LAN access and should only be used behind authenticated infrastructure. Request body caps, per-process concurrency/rate limits, and origin/host checks remain in force.
+- **Prompt boundaries:** rewrite drafts are framed as data and literal framing tags are neutralized. This is best-effort mitigation, not a hard security boundary.
+- **Failure breaker:** three consecutive failed rewrites (timeout or upstream error) pause rewrite calls for 30 seconds with `429 cooldown`; caller cancellations do not count, and any success resets the streak. Rate-limit windows count successful calls only.
 
 ## Architecture
 
-```
+```text
 src/
-├── index.ts            host apply(): settings section + route + command + composer mount
-├── composer/           composer enhancement host half (inside the same prompt-enhance entry)
-│   ├── host.ts         live config: status/models routes + prediction engine lifecycle (re-mount on config signature change)
-│   ├── config.ts       composer* → prediction config mapping and conflict-yield decision
-│   ├── composer-prediction.ts  prediction / streaming endpoints, context assembly, model calls
-│   ├── composer-models.ts      prediction model catalog (short-lived cache)
-│   ├── composer-prediction-format.ts  prediction text/SSE protocol formatting
-│   ├── business-api.ts endpoint constants and protocol types
-│   ├── host-services.ts host service adapters
-│   └── profile-resolver.ts     Profile and patch discovery (conflicting plugin detection)
-├── config.ts           schemastery schema + resolution (paired route validation)
-├── prompts.ts          built-in strategy system prompt + <raw_prompt> framing
-├── enhancer.ts         the ctx.llm auxiliary call (route resolution, deadline
-│                       racing, finish validation, structured errors + host render)
-├── enhance-routes.ts   POST /prompt-enhance/enhance + /enhance-stream (loopback
-│                       fence, body cap, admission gate)
-├── enhance-command.ts  /enhance slash command (host command registry)
-├── orchestrate.ts      shared route resolution + context assembly for both entries
-├── context.ts          bounded, neutralized <conversation_context> snippet
-├── loopback.ts         127.0.0.1/::1 fence for the route
-├── http.ts             bounded JSON body reader / writer
-├── sse.ts              backpressure-aware SSE frame writer
-├── shared/             wire protocol types, input checks, output normalization
-│                       (imported by both halves)
-└── client/             browser half
-    ├── index.tsx       slots registration + settings mirror + shortcut listener
-    ├── EnhanceButton   conversation.input.right entry: guards + call orchestration
-    ├── ResultPanel     overlay panel: compare / apply / copy / cancel / retry
-    ├── UndoBar         conversation.input.dock entry: restore affordance
-    ├── ui-state.ts     external store shared by components (panel, undo, sessions)
-    ├── enhance-client  fetch client with abort + typed errors (SSE + one-shot)
-    ├── undo-stack.ts   per-session LIFO (depth 3, global cap 60, LRU eviction)
-    ├── session-key.ts  per-composer UI key (host sessionId, else stable fallback)
-    ├── shortcut.ts     pure combo parsing / matching
-    ├── settings.ts     client mirror of the settings namespace
-    ├── locales.ts      zh + en dictionaries (harness locale namespace)
-    ├── styles.ts       self-injected stylesheet (dsh-pe- prefixed classes)
-    └── input-enhance/  composer enhancement browser half (own namespace dsh-input-enhance)
-        ├── locales.ts  8-language UI copy (settings card / prediction overlay / history hint)
-        ├── InputEnhanceSettingsSection.tsx  Settings → 输入框增强 card
-        └── composer/   index.tsx optional mount entry, prediction overlay + state,
-                        ComposerSettingsCard, PredictionModelPicker,
-                        InputHistoryDock + history scope/keyboard, width handles + styles
+├── index.ts                  host apply(): settings schema, rewrite route/command, composer mount
+├── config.ts                 prompt-enhance config schema, defaults, validation
+├── prompts.ts / enhancer.ts  rewrite strategy, ctx.llm call, normalization, errors
+├── enhance-routes.ts         POST /prompt-enhance/enhance and /enhance-stream
+├── enhance-command.ts        /enhance slash command
+├── orchestrate.ts / context.ts / loopback.ts / http.ts / sse.ts / shared/
+├── composer/                 composer enhancement host half
+│   ├── host.ts               status/models routes + prediction engine lifecycle
+│   ├── config.ts             composer* config mapping and conflict-yield decision
+│   ├── composer-prediction.ts prediction/stream endpoints, context assembly, model calls
+│   ├── composer-models.ts    prediction model catalog
+│   ├── composer-prediction-format.ts / business-api.ts
+│   └── host-services.ts / profile-resolver.ts
+└── client/                   browser half
+    ├── index.tsx             prompt-enhance slots, settings mirror, shortcut; optional composer mount
+    ├── EnhanceButton.tsx / ResultPanel.tsx / UndoBar.tsx / ui-state.ts
+    ├── enhance-client.ts / undo-stack.ts / settings.ts / shortcut.ts / locales.ts / styles.ts
+    └── input-enhance/        composer enhancement browser half (own locale namespace)
+        ├── InputEnhanceSettingsSection.tsx / locales.ts / host-icons.ts / section-card-styles.ts
+        └── composer/         optional mount entry, prediction overlay/state, model picker,
+                              settings card, history dock/scope/keyboard, width handles/styles
 ```
 
-**How composer enhancements mount:** still one `prompt-enhance` entry and one package. On the host, `registerComposerEnhance` mounts optionally through `ctx.inject(['webServer'])`, so webServer never becomes a hard dependency; every status query or config change re-reads `resolveConfig`, and the prediction engine is re-mounted only when the config signature changes. On the browser, `inject` stays an empty array; composer enhancements attach through optional `ctx.inject(['slots','locale','sessions','conversation','inputTriggers'])` with their own `dsh-input-enhance` dictionary. Missing host services only log a warning and degrade, never breaking prompt enhancement. The prediction status endpoint `/api/dsh-input-enhance/composer` and model catalog `/api/dsh-input-enhance/composer/models` answer `no-store`.
+**One entry, optional mounts.** Host `inject` stays `['llm']`; composer routes attach through `ctx.inject(['webServer'])` and never make webserver a hard dependency. Client `inject` stays `[]`; composer features attach through optional `ctx.inject([...])` and own locale namespace `dsh-input-enhance`, while prompt enhancement keeps `prompt-enhance`. Missing optional services degrade with a warning instead of breaking the other half.
 
-Build outputs: `lib/index.js` (host half, ESM, package imports kept external) and `lib/client.js` (browser half bundled to CJS inside the `window.__ModuleLoader__.load({ id, factory })` envelope the dsh web shell expects). Both are committed so GitHub installs need no build step; CI fails if `lib/` drifts from `src/`.
+**Endpoints:** `POST /prompt-enhance/enhance`, `POST /prompt-enhance/enhance-stream`, `/enhance`, and under `/api/dsh-input-enhance`: `GET /composer`, `GET /composer/models`, `POST /composer/prediction`, `POST /composer/prediction/stream`.
+
+**Build outputs:** `lib/index.js` (host, ESM, package imports kept external), `lib/index.js.map`, and `lib/client.js` (browser bundle in the `window.__ModuleLoader__.load({ id, factory })` envelope expected by DSH web). Built artifacts are committed so GitHub installs need no build step.
 
 ## Development
-
-Daily debug loop (link install + watch): install once via `dsh plugin --profile web add link:...`, run `npm run watch`, and restart `dsh web` after host-half changes — see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ```bash
 npm install
 npm run typecheck     # tsc --noEmit
-npm test              # unit + real-http + component suites
-npm run build         # typecheck + both halves
+npm test              # vitest: unit, HTTP route, React component, integration suites
+npm run build         # typecheck + host and client bundles
 npm run watch         # esbuild watch for both halves
-npm run smoke         # after build: load lib/ artifacts and smoke host routes/config switching + client slot mounting
+npm run smoke         # after build: load lib/ and smoke host routes/config switching + client slots
 ```
 
-**Test coverage:** input validation, output normalization, the enhancer against stubbed `ctx.llm` streams, a real-`node:http` route suite (loopback Host fence, disconnect abort, error envelopes), the loopback/Host fence units, prompt framing, config resolution, the undo stack, shortcut parsing, client settings, and React component tests locking the enhance → apply → undo flow (guards, stale marking, diverged-draft undo semantics). Two integration suites cover composer enhancements: `tests/composer-integration.test.ts` exercises `composer*` defaults/mapping/paired and range validation, the status and model endpoints, `auto/on/off` conflict yielding and live switching, master-switch shutdown, degraded recovery from invalid live config, and missing-webServer tolerance; `tests/client-input-enhance.test.ts` checks that `inject` stays empty, 8-language dictionaries and every slot registration, style/width/single status probe on activation, full unload when the host disables the feature, and removing only the prediction slot on conflict yield.
+`npm run watch` rebuilds `lib/`; reload the web GUI for client changes. Host-half changes require restarting `dsh web` / the desktop app. For linked development installs, use `dsh plugin --profile <name> add link:<checkout>`.
 
-**Release process (maintainers):**
+**Current verification:** `npm run typecheck` passes; `npm test` passes 27 test files / 306 cases; `npm run build` succeeds; `npm run smoke` prints `HOST_SMOKE_OK` and `CLIENT_SMOKE_OK` after mounting all six expected slots. The integration suite covers `composer*` defaults/mapping/validation, status and model endpoints, `auto`/`on`/`off` conflict yielding, live switching, master-switch shutdown, invalid live config recovery, and missing-webserver tolerance. This README does not claim real-desktop verification of the integrated edition; use the checklist below in your Profile.
 
-```bash
-npm version patch   # or minor / major — bumps package.json and tags
-npm run build       # make lib/ match src/
-git push --follow-tags
-npm publish         # with 2FA OTP, or a granular token with "bypass 2FA" checked
-```
+## Troubleshooting
 
-CI runs typecheck + tests + build on every push/PR and rejects merges where `lib/` differs from the committed build.
-
-## FAQ
-
-**Why is my draft rejected when it contains `@references`? What about a leading `/command`?**
-File-reference chips are still refused: the fill-back cannot rebuild them, so remove them, enhance, then re-insert. A leading command chip (e.g. `/plan`) is supported since 0.3.5: only the body after it is rewritten, and both apply and undo rebuild the chip.
-
-**Why isn't over-length input auto-truncated?**
-Truncation silently changes your meaning — the plugin refuses and shows the exact counts instead.
-
-**Can I pin a specific model?**
-Fill `provider` and `model` **as a pair** in the settings (e.g. your harness-configured provider route). Leave both empty to follow the current session's model.
-
-**Where does my draft go?**
-Browser → your own dsh host over a loopback-only route → the harness LLM service → the configured model provider. Nothing is sent anywhere else, and the enhancement never enters the session's model history.
-
-**Does it work with the official DeepSeek route?**
-Yes — it rides `ctx.llm`, so any provider the harness serves (DeepSeek official, OpenAI-compatible gateways) works.
+| Symptom | What to check |
+|---|---|
+| Enhance button missing or shortcut dead | Is the plugin installed and DSH restarted? Is `enabled` true? Check the browser console for apply errors. |
+| `No model resolved` for rewrite | Fill `provider` + `model` as a pair, send a message in the current session first, or configure the harness default model. |
+| No prediction suggestions | Check that `enabled` is true, the card's prediction mode is not Off, and the plugin is not yielding under `composerPrediction: auto`. Set `on` to take over, or disable the competing plugin. |
+| History hints or width handles appear twice | The old `dsh-codex-ui` composer sub-plugin is likely still active. `auto` only yields prediction; disable the old composer sub-plugin or old plugin. |
+| Authentication or provider errors | The panel's detail line carries the upstream message. Check the provider API key and model route in the harness settings. |
+| `429 cooldown` | Three consecutive failed rewrites triggered a 30-second breaker. Fix the route/key, then retry after the advertised wait. |
+| `429 rate-limit` without failures | The per-minute successful-call cap was reached, or multiple processes/profiles mount the plugin and each counts independently. Raise `rateLimitPerMinute` or wait for the window. |
+| Poor rewrites with a custom prompt | `strategyMode: replace-default` replaces the built-in hard rules. Include them in your prompt or switch to `extend-default`. |
 
 ## Manual smoke checklist
 
-After installing and restarting `dsh web`:
+After installing and restarting DSH:
 
-1. Settings → 插件配置 shows the `prompt-enhance` section.
-2. The ✨ button sits next to the send button; `Ctrl+Alt+E` triggers the same flow.
-3. Empty input → refusal panel; a valid draft → preview with model info; Apply fills back; Undo restores; Copy works.
-4. `/enhance <text>` renders a copyable result without touching model history.
-5. All three model routes work: pinned settings pair, a session's model, and the harness default.
-6. Settings → 输入框增强 shows the card with the three prediction modes, the prediction model picker, and the history scope control; changes take effect without reloading the page.
-7. A typing pause shows a grey ghost suggestion; `Tab` accepts, `Alt+↓` cycles, `Esc` dismisses; switching to Off stops suggestions.
-8. `↑` / `↓` inside the composer recall this session's history; after switching to `Current workspace`, inputs from other sessions with the same cwd are recalled too.
-9. Both sides of the new-session composer expose width handles; dragging resizes the body and the preference persists.
-10. If the Profile still has `dsh-codex-ui`'s input prediction installed, this plugin yields under the default `auto`; set `composerPrediction` to `on` to take over.
+1. Plugin configuration shows the `prompt-enhance` settings section with all `composer*` fields.
+2. The ✨ button sits beside the send button; `Ctrl+Alt+E` triggers the same flow.
+3. Empty input shows a refusal panel; a valid draft shows a streaming preview with model info; Apply fills back; Undo restores; Copy works.
+4. `/enhance <text>` renders a copyable result without touching conversation history.
+5. Settings → Plugins → `prompt-enhance` → Input Enhancements shows prediction modes, the prediction model picker, and history scope.
+6. A typing pause shows a ghost suggestion; `Tab` accepts, `Alt+↓` cycles, `Esc` dismisses; switching to Off stops suggestions.
+7. `↑` / `↓` recalls this session's history; after switching to Current workspace, inputs from other sessions with the same cwd are recalled too.
+8. Both sides of the new-session composer expose width handles; dragging resizes the input area and the preference persists.
+9. With an old prediction plugin still enabled, default `composerPrediction: auto` yields prediction and the card explains the conflict; `on` forces this plugin's prediction.
+10. With the old `dsh-codex-ui` composer still enabled, check for duplicate history/width UI; disable the old composer sub-plugin if present.
 
-## Acknowledgments
+## Credits and license
 
-Plugin structure, the loopback fence, and the settings-section pattern follow the conventions established by the dsh plugin family — in particular [`@linxin666/dsh-tool-describe-image`](https://www.npmjs.com/package/@linxin666/dsh-tool-describe-image).
+This project is based on [`rongxingda/dsh-prompt-enhance`](https://github.com/rongxingda/dsh-prompt-enhance). The composer enhancements were extracted from `dsh-codex-ui` and integrated into the same `prompt-enhance` entry. Plugin structure and the loopback/settings patterns follow the DSH plugin conventions acknowledged by upstream, including [`@linxin666/dsh-tool-describe-image`](https://www.npmjs.com/package/@linxin666/dsh-tool-describe-image).
 
-## License
-
-[Apache-2.0](./LICENSE)
+Licensed under [Apache-2.0](./LICENSE).
