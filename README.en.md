@@ -12,7 +12,7 @@ This repository builds on [rongxingda/dsh-prompt-enhance](https://github.com/ron
 - **Prompt enhancement** — turn a rough draft into a structured prompt, compare before/after, then apply, copy, or undo.
 - **Composer enhancements** — inline input prediction, input history recall, and resizable composer width handles.
 
-> **Installation note:** This enhanced edition is distributed from this GitHub repository under the package name `dsh-prompt-studio`. The npm package named `dsh-prompt-enhance` is the upstream original and does not include these composer enhancements.
+> **Installation note:** This enhanced edition is distributed only from this GitHub repository and its GitHub Releases under the package name `dsh-prompt-studio`. The npm package named `dsh-prompt-enhance` is the upstream original and does not include these composer enhancements; the npm name `dsh-prompt-studio` belongs to a different, unrelated project and must not be installed from npm.
 
 For compatibility with existing profiles, the internal plugin id, settings namespace, and API routes remain `prompt-enhance`.
 
@@ -52,7 +52,7 @@ dsh plugin --profile web add github:kid941005/dsh-prompt-studio
 # Restart dsh web (or the desktop app).
 ```
 
-Replace `web` with your profile name, for example `desktop`.
+Replace `web` with your profile name, for example `desktop`. To pin this release, use `github:kid941005/dsh-prompt-studio#v0.4.1`, or download `dsh-prompt-studio-0.4.1.tgz` from the [latest GitHub Release](https://github.com/kid941005/dsh-prompt-studio/releases/latest) and install it locally.
 
 ### From a local checkout
 

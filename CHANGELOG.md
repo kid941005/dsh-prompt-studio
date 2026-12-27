@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes are documented here. Versions follow [npm](https://www.npmjs.com/package/dsh-prompt-enhance); releases from **0.2.3** onward also have a [GitHub Release](https://github.com/rongxingda/dsh-prompt-enhance/releases) page with notes (0.2.0–0.2.2 are tagged but have no Release page — see this file for their notes).
+All notable changes are documented here. This fork publishes [GitHub Releases](https://github.com/kid941005/dsh-prompt-studio/releases) with a packaged tarball; it is not published to npm.
 
-## Unreleased
+## 0.4.1 (2026-12-27)
+
+First tagged release of the standalone **Prompt Studio** fork. It combines the integrated composer enhancements with deterministic fidelity protection for prompt rewrites. Install from the repository or the release tarball; the npm name `dsh-prompt-studio` belongs to an unrelated project.
 
 - **Deterministic fidelity guard and draft-change blocking.** Prompt enhancement now returns a local, no-model `fidelity` report computed by `src/shared/fidelity.ts`: fenced/inline code, URLs, template/printf placeholders, quoted content, paths/filenames, identifiers/CLI flags, and numbers/versions are extracted with fixed rules and compared as a multiset. Missing or altered literals are listed in the preview with kind and expected/found counts; **Apply** is disabled and re-checks both guards in its click handler. A draft that differs from the pre-enhance snapshot (edited, replaced, or cleared during loading or preview) is never overwritten, and no undo entry is pushed. `/enhance` reports fidelity failures as errors instead of successes; the HTTP routes still return a reviewable 200 result and fidelity mismatches do not count toward the upstream failure breaker. Client parsing validates the optional report, keeping compatibility with older hosts. Suite: **28 files / 340 cases green**; `typecheck`, `build`, and `smoke` clean.
 

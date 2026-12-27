@@ -1,42 +1,27 @@
-name: Publish
+name: Publish GitHub Release
 
-# Trusted publishing (OIDC). The registry authenticates the workflow run
-# itself, so there is no npm token to store, rotate, or leak — and no one-time
-# password for a human to type. Every requirement is satisfied below:
-#   * npm CLI >= 11.5.1 and Node >= 22.14 on a GitHub-hosted runner
-#     (npm is upgraded to the latest line in its own step)
-#   * `id-token: write`, granted per job
-#   * a Trusted Publisher entry on npmjs.com naming this exact file:
-#     user `kid941005`, repo `dsh-prompt-studio`, workflow `publish.yml`
-#     (this fork is distributed from GitHub; npm trusted publishing is not configured)
-# Provenance is attached automatically (public repo, public package), so no
-# `--provenance` flag is passed.
+# This fork is distributed from GitHub only. The npm name `dsh-prompt-studio`
+# belongs to an unrelated project, so this workflow never publishes to npm.
+# Pushing a `v*` tag (or manually dispatching this workflow on an existing tag)
+# verifies the build, packs the plugin tarball, and creates or updates the
+# matching GitHub Release with that tarball attached.
 on:
   push:
     tags: ['v*']
-  # Publishes a tag that already exists, e.g. v0.3.0 pushed before the trusted
-  # publisher was configured, and retries a run that died mid-publish.
   workflow_dispatch:
 
 permissions:
-  id-token: write
-  contents: read
+  contents: write
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          # Trusted publishing needs Node >= 22.14. The npm that ships with it
-          # is older than the 11.5.1 OIDC floor, so npm is upgraded below.
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
-      - name: Upgrade npm to the OIDC-capable line
-        run: |
-          npm install -g npm@latest
-          npm --version
+          cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -50,7 +35,6 @@ jobs:
             exit 1
           fi
       - name: Verify the tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
@@ -58,25 +42,18 @@ jobs:
             echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
             exit 1
           fi
-      - name: Confirm the OIDC identity is actually available
+      - name: Pack plugin tarball
+        run: npm pack --ignore-scripts
+      - name: Create or update GitHub Release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # Without `id-token: write` the run would fail deep inside npm with a
-          # 404 from the registry, which reads like a trusted-publisher typo.
-          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
-            echo "::error::no OIDC endpoint in the environment — the job is missing permissions: id-token: write"
-            exit 1
+          tag="${GITHUB_REF_NAME}"
+          asset="$(ls dsh-prompt-studio-*.tgz | head -n 1)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --clobber
+          else
+            gh release create "$tag" "$asset" --verify-tag --title "dsh-prompt-studio ${tag}" --generate-notes
           fi
-          echo "OIDC endpoint present"
-      - name: Fail fast if this version is already published
-        shell: bash
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          if npm view "dsh-prompt-studio@${version}" version >/dev/null 2>&1; then
-            echo "::error::dsh-prompt-studio@${version} is already on the registry — bump the version before publishing again"
-            exit 1
-          fi
-          echo "dsh-prompt-studio@${version} is new"
-      # The three gates above are exactly what `prepublishOnly` runs, so the
-      # hook is skipped rather than paying for a second build and test pass.
-      - run: npm publish --ignore-scripts

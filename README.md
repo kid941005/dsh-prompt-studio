@@ -12,7 +12,7 @@
 - **提示词增强**：把粗糙草稿重写为结构化提示词，先对比原文与结果，再回填、复制或撤销。
 - **输入框增强**：智能输入预测、输入历史召回，以及可拖动的输入框宽度手柄。
 
-> **安装说明：** 本增强版从当前 GitHub 仓库分发，包名为 `dsh-prompt-studio`。npm 上名为 `dsh-prompt-enhance` 的包是上游原版，不包含这些输入框增强功能。
+> **安装说明：** 本增强版只从当前 GitHub 仓库及其 GitHub Release 分发，包名为 `dsh-prompt-studio`。npm 上名为 `dsh-prompt-enhance` 的包是上游原版，不包含这些输入框增强功能；npm 上的 `dsh-prompt-studio` 则属于另一个无关项目，请勿从 npm 安装。
 
 为兼容已有 Profile，内部插件 id、设置命名空间和 API 路由仍保留为 `prompt-enhance`。
 
@@ -52,7 +52,7 @@ dsh plugin --profile web add github:kid941005/dsh-prompt-studio
 # 重启 dsh web（或桌面应用）
 ```
 
-把 `web` 换成你的 Profile 名称，例如 `desktop`。
+把 `web` 换成你的 Profile 名称，例如 `desktop`。需要固定到本次发布时，可改用 `github:kid941005/dsh-prompt-studio#v0.4.1`，或从 [GitHub Release](https://github.com/kid941005/dsh-prompt-studio/releases/latest) 下载 `dsh-prompt-studio-0.4.1.tgz` 后本地安装。
 
 ### 从本地检出安装
 
