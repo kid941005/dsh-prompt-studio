@@ -213,21 +213,23 @@ export function EnhanceButton(props: EnhanceButtonProps): ReactNode {
   }, [uiKey])
 
   // Draft changed after the request started → flag (or clear) the result
-  // panel's stale marker so the user knows the result is based on the
-  // pre-enhance text.
+  // panel's stale marker. A stale result is shown for reference only: it is
+  // never applied over newer input.
   useEffect(() => {
     if (panel !== undefined && panel.sessionId === uiKey && panel.phase === 'result') {
       ui.setStale(uiKey, draft !== panel.original)
     }
   }, [draft, panel, uiKey])
 
-  /** Apply the enhanced result: remember the CURRENT draft (pre-apply, so
-   * undo restores exactly this state even if the user typed during the
-   * request), then fill the enhanced text back. A leading command token is
-   * kept in front of the result — only the body was rewritten, so the command
-   * must keep working after the fill-back. */
+  /** Apply the enhanced result after re-checking both safety guards. The
+   * disabled button is only the visible signal: the draft can change in the
+   * same frame before the stale flag re-renders, and an old host may omit the
+   * fidelity report. Never write over newer input or apply a fidelity failure.
+   * A successful apply remembers the original on the undo stack first. */
   const apply = useCallback((): void => {
     if (panel === undefined || panel.phase !== 'result' || panel.result === undefined) return
+    if (draft !== panel.original) return
+    if (panel.result.fidelity?.ok === false) return
     const next = panel.prefix === undefined || panel.prefix === ''
       ? panel.result.text
       : `${panel.prefix} ${panel.result.text}`
@@ -247,6 +249,12 @@ export function EnhanceButton(props: EnhanceButtonProps): ReactNode {
   if (!settings.enabled) return null
 
   const owned = panel !== undefined && panel.sessionId === uiKey ? panel : undefined
+  // Derive the draft-changed flag during render instead of waiting for the
+  // effect above to write it back: the Apply button must already be disabled
+  // on the first render that sees a newer draft.
+  const visiblePanel = owned !== undefined && owned.phase === 'result'
+    ? { ...owned, stale: draft !== owned.original }
+    : owned
   return (
     <>
       <button
@@ -265,14 +273,14 @@ export function EnhanceButton(props: EnhanceButtonProps): ReactNode {
       >
         <span className="dsh-pe-btn-icon" aria-hidden>{busy ? '◌' : '✨'}</span>
       </button>
-      {owned !== undefined && (
+      {visiblePanel !== undefined && (
         createPortal(
           <ResultPanel
-            state={owned}
+            state={visiblePanel}
             t={t}
             onApply={apply}
             onCancel={() => ui.closePanel()}
-            onRetry={owned.phase === 'error' ? start : undefined}
+            onRetry={visiblePanel.phase === 'error' ? start : undefined}
           />,
           document.body,
         )

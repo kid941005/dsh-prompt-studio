@@ -18,6 +18,7 @@ import { requestEnhance, requestEnhanceStream } from '../src/client/enhance-clie
 import { zh } from '../src/client/locales'
 import * as ui from '../src/client/ui-state'
 import { DEFAULT_CLIENT_SETTINGS, setClientSettings } from '../src/client/settings'
+import type { FidelityReport } from '../src/shared/fidelity'
 
 /**
  * The slice of the conversation input machine this suite drives.
@@ -342,7 +343,7 @@ describe('enhance → apply → undo loop', () => {
     expect(screen.queryByText(`⚠ ${zh['panel.stale.warn']}`)).toBeNull()
   })
 
-  it('applying over a diverged draft pushes the CURRENT draft as undo original', async () => {
+  it('blocks applying over a diverged draft and leaves the newer draft untouched', async () => {
     const input = makeFakeInput({ draft: '旧原文' })
     const setDraft = vi.fn((text: string) => input.set({ draft: text }))
     renderComposer(input, { setDraft } as never, 's1')
@@ -351,11 +352,21 @@ describe('enhance → apply → undo loop', () => {
     fireEvent.click(enhanceButton())
     await screen.findByText('增强文本')
     act(() => { input.set({ draft: '用户编辑的新文本' }) })
-    fireEvent.click(screen.getByRole('button', { name: zh['panel.apply'] }))
-    expect(setDraft).toHaveBeenLastCalledWith('增强文本')
-    // Undo restores the user's latest edits, not the stale pre-enhance text.
-    fireEvent.click(screen.getByRole('button', { name: zh['undo.undo'] }))
-    expect(setDraft).toHaveBeenLastCalledWith('用户编辑的新文本')
+    const apply = screen.getByRole('button', { name: zh['panel.apply'] }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(screen.getByText(`⚠ ${zh['panel.stale.warn']}`)).toBeTruthy()
+    // Even if the DOM disabled state were bypassed in the same frame, the
+    // apply handler re-checks the live draft and refuses to write.
+    apply.removeAttribute('disabled')
+    fireEvent.click(apply)
+    expect(setDraft).not.toHaveBeenCalled()
+    expect(screen.queryByText(zh['undo.applied'])).toBeNull()
+    // Returning to the original draft removes the risk and re-enables apply.
+    act(() => { input.set({ draft: '旧原文' }) })
+    expect(apply.disabled).toBe(false)
+    fireEvent.click(apply)
+    expect(setDraft).toHaveBeenCalledWith('增强文本')
+    expect(screen.getByText(zh['undo.applied'])).toBeTruthy()
   })
 
   it('ignores a click while this session is already enhancing (no orphaned panel swap)', async () => {
@@ -369,6 +380,136 @@ describe('enhance → apply → undo loop', () => {
     // The loading panel is untouched — no error panel swap, request not orphaned.
     expect(screen.getByText(zh['panel.loading'])).toBeTruthy()
     expect(screen.queryByText(zh['error.phase'])).toBeNull()
+  })
+})
+
+describe('draft-change blocking', () => {
+  afterEach(cleanup)
+
+  it('blocks applying when the draft is replaced while the result is still loading', async () => {
+    const input = makeFakeInput({ draft: '旧原文' })
+    const setDraft = vi.fn((text: string) => input.set({ draft: text }))
+    renderComposer(input, { setDraft } as never, 's1')
+    let release!: (value: { text: string; provider: string; model: string; elapsedMs: number }) => void
+    vi.mocked(requestEnhance).mockReturnValue(new Promise((resolve) => { release = resolve }))
+
+    fireEvent.click(enhanceButton())
+    expect(await screen.findByText(zh['panel.loading'])).toBeTruthy()
+    // The user pastes over the whole draft before the model answers.
+    act(() => { input.set({ draft: '加载期间粘贴的全新草稿' }) })
+    await act(async () => {
+      release({ text: '增强文本', provider: 'p', model: 'm', elapsedMs: 5 })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText('增强文本')).toBeTruthy()
+    const apply = screen.getByRole('button', { name: zh['panel.apply'] }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(screen.getByText(`⚠ ${zh['panel.stale.warn']}`)).toBeTruthy()
+    apply.removeAttribute('disabled')
+    fireEvent.click(apply)
+    expect(setDraft).not.toHaveBeenCalled()
+    expect(screen.queryByText(zh['undo.applied'])).toBeNull()
+  })
+
+  it('blocks applying when the draft is cleared while the result is shown', async () => {
+    const input = makeFakeInput({ draft: '旧原文' })
+    const setDraft = vi.fn((text: string) => input.set({ draft: text }))
+    renderComposer(input, { setDraft } as never, 's1')
+    vi.mocked(requestEnhance).mockResolvedValue({ text: '增强文本', provider: 'p', model: 'm', elapsedMs: 5 })
+
+    fireEvent.click(enhanceButton())
+    await screen.findByText('增强文本')
+    act(() => { input.set({ draft: '' }) })
+    const apply = screen.getByRole('button', { name: zh['panel.apply'] }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(screen.getByText(`⚠ ${zh['panel.stale.warn']}`)).toBeTruthy()
+    apply.removeAttribute('disabled')
+    fireEvent.click(apply)
+    expect(setDraft).not.toHaveBeenCalled()
+    expect(screen.queryByText(zh['undo.applied'])).toBeNull()
+  })
+})
+
+describe('deterministic fidelity guard', () => {
+  afterEach(cleanup)
+
+  const failedReport: FidelityReport = {
+    ok: false,
+    checked: 4,
+    mismatches: [
+      { kind: 'inline-code', value: '`pnpm test`', expected: 1, actual: 0 },
+      { kind: 'number', value: '30', expected: 2, actual: 1 },
+      { kind: 'path', value: 'src/index.ts', expected: 1, actual: 0 },
+    ],
+  }
+
+  it('lists every mismatch, disables Apply, and never writes or pushes undo', async () => {
+    const input = makeFakeInput({ draft: '运行 `pnpm test`，30 秒超时，改 src/index.ts' })
+    const setDraft = vi.fn((text: string) => input.set({ draft: text }))
+    renderComposer(input, { setDraft } as never, 's1')
+    vi.mocked(requestEnhance).mockResolvedValue({
+      text: '运行 pnpm test，一分钟超时，修改入口文件。',
+      provider: 'p', model: 'm', elapsedMs: 5, fidelity: failedReport,
+    })
+
+    fireEvent.click(enhanceButton())
+    expect(await screen.findByText('⚠ ' + zh['panel.fidelity.warn'].replace('{count}', '3'))).toBeTruthy()
+    // The result stays visible for manual comparison.
+    expect(screen.getByText('运行 pnpm test，一分钟超时，修改入口文件。')).toBeTruthy()
+    expect(screen.getByText(zh['panel.fidelity.hint'])).toBeTruthy()
+    expect(screen.getByText('行内代码')).toBeTruthy()
+    expect(screen.getByText('`pnpm test`')).toBeTruthy()
+    expect(screen.getByText('数字或版本')).toBeTruthy()
+    expect(screen.getByText('30')).toBeTruthy()
+    expect(screen.getByText(zh['panel.fidelity.count'].replace('{expected}', '2').replace('{actual}', '1'))).toBeTruthy()
+    expect(screen.getByText('路径或文件名')).toBeTruthy()
+    expect(screen.getByText('src/index.ts')).toBeTruthy()
+
+    const apply = screen.getByRole('button', { name: zh['panel.apply'] }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(apply.title).toBe(zh['panel.apply.blocked'])
+    // Even with the native disabled state bypassed, the handler re-checks the report.
+    apply.removeAttribute('disabled')
+    fireEvent.click(apply)
+    expect(setDraft).not.toHaveBeenCalled()
+    expect(screen.queryByText(zh['undo.applied'])).toBeNull()
+  })
+
+  it('keeps Copy available while Apply is blocked', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const input = makeFakeInput({ draft: '超时 30 秒' })
+    renderComposer(input, { setDraft: vi.fn() } as never, 's1')
+    vi.mocked(requestEnhance).mockResolvedValue({
+      text: '请将超时调整为一分钟。', provider: 'p', model: 'm', elapsedMs: 5,
+      fidelity: { ok: false, checked: 1, mismatches: [{ kind: 'number', value: '30', expected: 1, actual: 0 }] },
+    })
+
+    fireEvent.click(enhanceButton())
+    expect(await screen.findByText('⚠ ' + zh['panel.fidelity.warn'].replace('{count}', '1'))).toBeTruthy()
+    const copy = screen.getByRole('button', { name: zh['panel.copy'] }) as HTMLButtonElement
+    expect(copy.disabled).toBe(false)
+    fireEvent.click(copy)
+    expect(writeText).toHaveBeenCalledWith('请将超时调整为一分钟。')
+  })
+
+  it('allows Apply when the fidelity report passes', async () => {
+    const input = makeFakeInput({ draft: '运行 `pnpm test` 验证。' })
+    const setDraft = vi.fn((text: string) => input.set({ draft: text }))
+    renderComposer(input, { setDraft } as never, 's1')
+    vi.mocked(requestEnhance).mockResolvedValue({
+      text: '请运行 `pnpm test` 进行验证。', provider: 'p', model: 'm', elapsedMs: 5,
+      fidelity: { ok: true, checked: 1, mismatches: [] },
+    })
+
+    fireEvent.click(enhanceButton())
+    expect(await screen.findByText('请运行 `pnpm test` 进行验证。')).toBeTruthy()
+    expect(document.querySelector('.dsh-pe-fidelity')).toBeNull()
+    const apply = screen.getByRole('button', { name: zh['panel.apply'] }) as HTMLButtonElement
+    expect(apply.disabled).toBe(false)
+    fireEvent.click(apply)
+    expect(setDraft).toHaveBeenCalledWith('请运行 `pnpm test` 进行验证。')
+    expect(screen.getByText(zh['undo.applied'])).toBeTruthy()
   })
 })
 

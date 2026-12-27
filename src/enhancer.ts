@@ -10,6 +10,7 @@ import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, FinishReason, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { EnhanceError, EnhanceResult } from './shared/protocol'
 import { normalizeOutput } from './shared/normalize'
+import { checkFidelity } from './shared/fidelity'
 import { frameUserPrompt } from './prompts'
 import type { ReasoningEffortChoice } from './config'
 
@@ -284,7 +285,11 @@ export async function enhanceText(llm: LlmStreamFace, options: EnhanceCallOption
     if (text === '') {
       fail({ code: 'upstream', params: { reason: 'empty' } })
     }
-    return { text, provider: options.route.provider, model: options.route.model, elapsedMs: Date.now() - started }
+    // Fidelity is reported, never thrown: a mismatched rewrite is still a valid
+    // model response and must not trip the upstream failure breaker. The client
+    // blocks applying it, and /enhance surfaces it as an error.
+    const fidelity = checkFidelity(options.text, text)
+    return { text, provider: options.route.provider, model: options.route.model, elapsedMs: Date.now() - started, fidelity }
   } catch (error) {
     if (error instanceof EnhanceFailure) throw error
     if (timedOut) {

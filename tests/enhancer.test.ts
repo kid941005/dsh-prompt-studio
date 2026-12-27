@@ -320,3 +320,31 @@ describe('formatEnhanceError', () => {
     expect(formatEnhanceError({ code: 'internal', message: 'boom' }, 'en')).toBe('Enhancement failed. Try again; the original input is unchanged.\nboom')
   })
 })
+
+describe('enhanceText deterministic fidelity report', () => {
+  it('attaches a passing report when protected literals survive', async () => {
+    const llm = stubLlm(() => textStream(['请保留 v2.4.27 与 `npm test`。'], { reason: 'stop' }))
+    const result = await enhanceText(llm, { ...baseOptions, text: '请保留 v2.4.27 与 `npm test`。' })
+    expect(result.fidelity).toEqual({ ok: true, checked: 2, mismatches: [] })
+  })
+
+  it('reports altered literals without throwing so the result stays reviewable', async () => {
+    const llm = stubLlm(() => textStream(['请保留 v2.4.28 与 `npm test`。'], { reason: 'stop' }))
+    const result = await enhanceText(llm, { ...baseOptions, text: '请保留 v2.4.27 与 `npm test`。' })
+    expect(result.text).toBe('请保留 v2.4.28 与 `npm test`。')
+    expect(result.fidelity).toEqual({
+      ok: false,
+      checked: 2,
+      mismatches: [{ kind: 'number', value: 'v2.4.27', expected: 1, actual: 0 }],
+    })
+  })
+
+  it('reports a fidelity failure without consuming the retry failure counter path', async () => {
+    // A fidelity mismatch is a successful model call whose output is unsafe to
+    // apply, not a transport/upstream failure: enhanceText must resolve.
+    const llm = stubLlm(() => textStream(['把超时改成一分钟。'], { reason: 'stop' }))
+    await expect(enhanceText(llm, { ...baseOptions, text: '把超时设为 30 秒。' })).resolves.toMatchObject({
+      fidelity: { ok: false, mismatches: [{ kind: 'number', value: '30', expected: 1, actual: 0 }] },
+    })
+  })
+})

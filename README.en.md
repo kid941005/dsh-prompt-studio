@@ -23,6 +23,7 @@ For compatibility with existing profiles, the internal plugin id, settings names
 | Capability | What you get |
 |---|---|
 | **Prompt enhancement** | ✨ button beside the send button or `Ctrl+Alt+E`; streaming preview; side-by-side original and rewritten text; apply back, copy, cancel, retry, and one-click undo. |
+| **Fidelity guard & draft protection** | Before applying, local deterministic rules verify that code, URLs, placeholders, quoted text, paths, identifiers, and numbers/versions survive verbatim; missing or altered literals are listed and Apply is disabled. If the draft changes while enhancing, the result is review-only and never overwrites newer input. |
 | **Slash command** | `/enhance <text>` rewrites text from the command plane; the result is copyable and never enters conversation history. |
 | **Inline prediction** | Grey ghost suggestions while typing after a pause or on an empty composer. `Tab` accepts, `Alt+↓` cycles candidates, `Esc` dismisses. Modes: Off, Continuation only, Prediction & continuation. |
 | **Prediction model** | Follow the current session by default, or choose a dedicated lightweight model (and reasoning effort) just for prediction. |
@@ -83,6 +84,14 @@ If your DSH version leaves a stale entry behind, check the profile's `package.js
 4. The result phase shows the original and enhanced prompt side by side, with model name and elapsed time. Choose **Apply** to fill it back, **Copy** to put it on the clipboard, or **Cancel** / `Esc` to discard.
 5. After applying, the undo bar above the composer restores the original with one click. Undo entries live only in the current page's memory (up to 3 per session) and clear on reload/restart or when that session's composer unmounts. If you keep typing after applying, the undo entry retires so stale text cannot overwrite newer edits.
 6. `/enhance <text>` renders a copyable result in the command plane and does not enter the model's context. Use the button or shortcut to enhance the composer draft itself.
+
+**Fidelity guard and draft protection:**
+
+- Before applying, the host extracts literals that must survive verbatim using deterministic rules (no model call): fenced code blocks, inline code (including its backticks), URLs, template/printf placeholders, quoted content (compared by inner text, so quote style may change), paths and filenames, code identifiers/CLI flags, and numbers/versions. Repeated literals are compared as a multiset.
+- Missing or altered literals are listed in the panel by kind, with expected/found counts where relevant, and **Apply is disabled**. Even bypassing the disabled button cannot write the draft or push an undo entry. Copy remains available for manual review; close the panel and retry instead.
+- If the draft changes while enhancing or while the preview is open (more typing, whole replacement, clearing, etc.), the panel shows a warning and blocks Apply as well; the latest draft stays untouched. Close the panel and enhance again.
+- This is heuristic literal protection, not a semantic faithfulness judge, and it does not prevent the model from adding wording or new literals. Ordinary prose without protected literals passes directly. An older host that omits the report is still accepted by the client, but this check cannot run.
+- A fidelity failure is returned to the panel as a reviewable result (HTTP stays 200 with the report attached) and does not count toward the upstream failure breaker. `/enhance <text>` reports it as an error with the mismatch list instead of returning a success result.
 
 **Rewrite model routing:** explicit `provider` + `model` pair → the model recorded by the current session → the harness default model (`agent-default-model`). If none resolves a route, the panel reports an actionable error instead of guessing.
 
@@ -189,7 +198,8 @@ src/
 ├── prompts.ts / enhancer.ts  rewrite strategy, ctx.llm call, normalization, errors
 ├── enhance-routes.ts         POST /prompt-enhance/enhance and /enhance-stream
 ├── enhance-command.ts        /enhance slash command
-├── orchestrate.ts / context.ts / loopback.ts / http.ts / sse.ts / shared/
+├── orchestrate.ts / context.ts / loopback.ts / http.ts / sse.ts
+├── shared/                   protocol, normalization, validation; fidelity.ts is the deterministic guard
 ├── composer/                 composer enhancement host half
 │   ├── host.ts               status/models routes + prediction engine lifecycle
 │   ├── config.ts             composer* config mapping and conflict-yield decision
@@ -226,7 +236,7 @@ npm run smoke         # after build: load lib/ and smoke host routes/config swit
 
 `npm run watch` rebuilds `lib/`; reload the web GUI for client changes. Host-half changes require restarting `dsh web` / the desktop app. For linked development installs, use `dsh plugin --profile <name> add link:<checkout>`.
 
-**Current verification:** `npm run typecheck` passes; `npm test` passes 27 test files / 306 cases; `npm run build` succeeds; `npm run smoke` prints `HOST_SMOKE_OK` and `CLIENT_SMOKE_OK` after mounting all six expected slots. The integration suite covers `composer*` defaults/mapping/validation, status and model endpoints, `auto`/`on`/`off` conflict yielding, live switching, master-switch shutdown, invalid live config recovery, and missing-webserver tolerance. This README does not claim real-desktop verification of the integrated edition; use the checklist below in your Profile.
+**Current verification:** `npm run typecheck` passes; `npm test` passes 28 test files / 340 cases; `npm run build` succeeds; `npm run smoke` prints `HOST_SMOKE_OK` and `CLIENT_SMOKE_OK` after mounting all six expected slots. The integration suite covers `composer*` defaults/mapping/validation, status and model endpoints, `auto`/`on`/`off` conflict yielding, live switching, master-switch shutdown, invalid live config recovery, and missing-webserver tolerance. This README does not claim real-desktop verification of the integrated edition; use the checklist below in your Profile.
 
 ## Troubleshooting
 
@@ -255,6 +265,7 @@ After installing and restarting DSH:
 8. Both sides of the new-session composer expose width handles; dragging resizes the input area and the preference persists.
 9. With an old prediction plugin still enabled, default `composerPrediction: auto` yields prediction and the card explains the conflict; `on` forces this plugin's prediction.
 10. With the old `dsh-codex-ui` composer still enabled, check for duplicate history/width UI; disable the old composer sub-plugin if present.
+11. Enhance a draft containing a version, path, or inline code: if the result alters those literals, the panel lists the differences and Apply is disabled. Editing the draft while the preview is open blocks Apply too, leaving the latest draft untouched.
 
 ## Credits and license
 

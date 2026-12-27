@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandDefinition, CommandInvocation } from '@deepseek-ai/dsh-commands'
 import { DEFAULT_CONFIG, type Config } from '../src/config'
-import { registerEnhanceCommand } from '../src/enhance-command'
+import { formatFidelityFailure, registerEnhanceCommand } from '../src/enhance-command'
 import { runEnhance, sessionRouteOf } from '../src/orchestrate'
 
 vi.mock('../src/orchestrate', () => ({
@@ -115,6 +115,45 @@ describe('/enhance slash command', () => {
     expect(call[2].signal).toBeInstanceOf(AbortSignal)
   })
 
+  it('returns a fidelity failure as an error in both locales instead of a successful rewrite', async () => {
+    vi.mocked(runEnhance).mockResolvedValue({
+      text: '请把版本升级到 v2.4.28。', provider: 'p', model: 'm', elapsedMs: 5,
+      fidelity: {
+        ok: false,
+        checked: 2,
+        mismatches: [
+          { kind: 'number', value: 'v2.4.27', expected: 1, actual: 0 },
+          { kind: 'number', value: '30', expected: 2, actual: 1 },
+        ],
+      },
+    })
+    const definition = captureDefinition()
+    const zhResult = await definition.handler(invocation('请保留版本 v2.4.27，超时 30 秒，重试 30 秒。'))
+    expect(zhResult.kind).toBe('error')
+    const zhText = (zhResult as { text: string }).text
+    expect(zhText).toContain('未通过保真校验')
+    expect(zhText).toContain('"v2.4.27"')
+    expect(zhText).toContain('需要 2 处，仅保留 1 处')
+    expect(zhText).not.toContain('请把版本升级到 v2.4.28。')
+
+    const enResult = await definition.handler(invocation('Keep version v2.4.27 and the 30 second timeout twice.'))
+    expect(enResult.kind).toBe('error')
+    const enText = (enResult as { text: string }).text
+    expect(enText).toContain('did not pass the fidelity check')
+    expect(enText).toContain('"v2.4.27"')
+    expect(enText).toContain('(expected 2, found 1)')
+    expect(enText).not.toContain('请把版本升级到 v2.4.28。')
+  })
+
+  it('still returns a successful result when the fidelity report passes', async () => {
+    vi.mocked(runEnhance).mockResolvedValue({
+      text: '请保留版本 v2.4.27。', provider: 'p', model: 'm', elapsedMs: 5,
+      fidelity: { ok: true, checked: 1, mismatches: [] },
+    })
+    const definition = captureDefinition()
+    await expect(definition.handler(invocation('保留版本 v2.4.27'))).resolves.toEqual({ kind: 'success', text: '请保留版本 v2.4.27。' })
+  })
+
   it('maps a thrown failure through the error formatter in the detected locale', async () => {
     vi.mocked(runEnhance).mockRejectedValue(new Error('boom'))
     const definition = captureDefinition()
@@ -124,5 +163,24 @@ describe('/enhance slash command', () => {
     const enResult = await definition.handler(invocation('hello'))
     expect(enResult.kind).toBe('error')
     expect((enResult as { text: string }).text).toContain('Enhancement failed')
+  })
+})
+
+describe('formatFidelityFailure', () => {
+  it('lists at most eight mismatches, reports the rest, and clips long literals', () => {
+    const mismatches = Array.from({ length: 10 }, (_, index) => ({
+      kind: 'number' as const,
+      value: index === 0 ? 'x'.repeat(100) : 'literal-' + index,
+      expected: 1,
+      actual: 0,
+    }))
+    const report = formatFidelityFailure({ ok: false, checked: 10, mismatches }, 'zh')
+    expect(report).toContain('… 另有 2 项')
+    expect(report).toContain('"' + 'x'.repeat(77) + '…"')
+    expect(report).not.toContain('literal-9')
+    expect(report.split('\n')).toHaveLength(10)
+    const en = formatFidelityFailure({ ok: false, checked: 10, mismatches }, 'en')
+    expect(en).toContain('… and 2 more')
+    expect(en).toContain('Your original text is unchanged.')
   })
 })

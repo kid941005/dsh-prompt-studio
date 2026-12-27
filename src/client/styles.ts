@@ -145,9 +145,10 @@ export const CSS = `
   font-size: 12px; cursor: pointer; line-height: 1;
 }
 .dsh-pe-btn-action.primary { background: #3f76e1; color: #fff; }
-.dsh-pe-btn-action.primary:hover { background: #4d82ec; }
+.dsh-pe-btn-action.primary:hover:not(:disabled) { background: #4d82ec; }
 .dsh-pe-btn-action.plain { background: var(--pe-hover); color: inherit; }
 .dsh-pe-btn-action.plain:hover { background: rgba(127, 127, 127, 0.3); }
+.dsh-pe-btn-action:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .dsh-pe-stale {
   padding: 8px 14px;
@@ -157,6 +158,42 @@ export const CSS = `
   background: var(--pe-warn-bg);
   color: var(--pe-warn-fg);
 }
+
+/* Fidelity failures list the protected literals that would be lost or changed. */
+.dsh-pe-fidelity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dsh-pe-fidelity-head { font-weight: 600; }
+.dsh-pe-fidelity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow: auto;
+}
+.dsh-pe-fidelity-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.dsh-pe-fidelity-kind { flex: none; font-weight: 600; }
+.dsh-pe-fidelity-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  background: var(--pe-hover);
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dsh-pe-fidelity-count { opacity: 0.8; }
+.dsh-pe-fidelity-hint { opacity: 0.85; }
 
 .dsh-pe-btn {
   display: inline-flex;

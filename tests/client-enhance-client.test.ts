@@ -12,7 +12,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENHANCE_ENDPOINT, ENHANCE_STREAM_ENDPOINT } from '../src/shared/protocol'
-import { requestEnhanceStream } from '../src/client/enhance-client'
+import { requestEnhance, requestEnhanceStream } from '../src/client/enhance-client'
 
 /** One recorded fetch call, in order. */
 interface Call {
@@ -70,7 +70,45 @@ describe('requestEnhanceStream: refusal handling', () => {
 
     const result = await requestEnhanceStream({ text: '写个爬虫' }, { onDelta: (): void => {} })
     expect(result.text).toBe('增强后')
+    expect(result.fidelity).toBeUndefined()
     expect(calls).toHaveLength(2)
     expect(calls[1]?.url).toBe(ENHANCE_ENDPOINT)
+  })
+})
+
+describe('fidelity report transport', () => {
+  it('keeps a valid fidelity report on the one-shot result', async () => {
+    const fidelity = {
+      ok: false,
+      checked: 2,
+      mismatches: [
+        { kind: 'inline-code', value: '`pnpm test`', expected: 1, actual: 0 },
+        { kind: 'number', value: '30', expected: 1, actual: 0 },
+      ],
+    }
+    stubFetch(() => new Response(
+      JSON.stringify({ ok: true, value: { text: '运行 pnpm test，一分钟超时。', provider: 'p', model: 'm', elapsedMs: 3, fidelity } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ))
+    const result = await requestEnhance({ text: '运行 `pnpm test`，30 秒超时。' })
+    expect(result.fidelity).toEqual(fidelity)
+  })
+
+  it('rejects a malformed fidelity report instead of silently dropping the guard', async () => {
+    stubFetch(() => new Response(
+      JSON.stringify({ ok: true, value: { text: '增强后', provider: 'p', model: 'm', elapsedMs: 3, fidelity: { ok: false, checked: 1, mismatches: [{ kind: 'number', value: '30', expected: 1 }] } } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ))
+    await expect(requestEnhance({ text: '超时 30 秒' })).rejects.toMatchObject({
+      detail: { code: 'internal', message: '宿主服务返回了无法解析的保真校验结果。' },
+    })
+  })
+
+  it('rejects an unknown mismatch kind instead of ignoring it', async () => {
+    stubFetch(() => new Response(
+      JSON.stringify({ ok: true, value: { text: '增强后', provider: 'p', model: 'm', elapsedMs: 3, fidelity: { ok: false, checked: 1, mismatches: [{ kind: 'mystery', value: 'x', expected: 1, actual: 0 }] } } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    ))
+    await expect(requestEnhance({ text: 'x' })).rejects.toMatchObject({ detail: { code: 'internal' } })
   })
 })

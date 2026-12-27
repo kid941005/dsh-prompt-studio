@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EnhanceError } from '../shared/protocol'
+import type { FidelityKind } from '../shared/fidelity'
 import type { PromptEnhanceKey } from './locales'
 import type { PanelState } from './ui-state'
 
@@ -104,11 +105,30 @@ function fallbackCopy(text: string): boolean {
   }
 }
 
+export const FIDELITY_KIND_KEYS: Record<FidelityKind, PromptEnhanceKey> = {
+  'fenced-code': 'panel.fidelity.kind.fencedCode',
+  'inline-code': 'panel.fidelity.kind.inlineCode',
+  url: 'panel.fidelity.kind.url',
+  placeholder: 'panel.fidelity.kind.placeholder',
+  quoted: 'panel.fidelity.kind.quoted',
+  path: 'panel.fidelity.kind.path',
+  identifier: 'panel.fidelity.kind.identifier',
+  number: 'panel.fidelity.kind.number',
+}
+
+/** Keep a long protected literal readable inside the warning list; title carries the full value. */
+function clipLiteral(value: string): string {
+  return value.length > 200 ? value.slice(0, 197) + '…' : value
+}
+
 /** One enhancement preview overlay. */
 export function ResultPanel(props: ResultPanelProps): ReactNode {
   const { state, t, onApply, onCancel, onRetry } = props
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   const panelRef = useRef<HTMLElement | null>(null)
+  const fidelity = state.phase === 'result' ? state.result?.fidelity : undefined
+  const fidelityFailed = fidelity !== undefined && !fidelity.ok
+  const applyBlocked = state.phase === 'result' && (state.stale === true || fidelityFailed)
 
   // Keyboard handling: Escape closes (cancels) the panel — except during IME
   // composition, where Esc cancels candidate input — and Tab cycles inside
@@ -256,7 +276,26 @@ export function ResultPanel(props: ResultPanelProps): ReactNode {
           </div>
         )}
         {state.phase === 'result' && state.stale && (
-          <div className="dsh-pe-stale">⚠ {t('panel.stale.warn')}</div>
+          <div className="dsh-pe-stale" role="alert">⚠ {t('panel.stale.warn')}</div>
+        )}
+        {fidelityFailed && fidelity !== undefined && (
+          <div className="dsh-pe-stale dsh-pe-fidelity" role="alert">
+            <div className="dsh-pe-fidelity-head">⚠ {t('panel.fidelity.warn', { count: fidelity.mismatches.length })}</div>
+            <ul className="dsh-pe-fidelity-list">
+              {fidelity.mismatches.map((mismatch, index) => (
+                <li key={mismatch.kind + ':' + index}>
+                  <span className="dsh-pe-fidelity-kind">{t(FIDELITY_KIND_KEYS[mismatch.kind])}</span>
+                  <code className="dsh-pe-fidelity-value" title={mismatch.value}>{clipLiteral(mismatch.value)}</code>
+                  {(mismatch.expected > 1 || mismatch.actual > 0) && (
+                    <span className="dsh-pe-fidelity-count">
+                      {t('panel.fidelity.count', { expected: mismatch.expected, actual: mismatch.actual })}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="dsh-pe-fidelity-hint">{t('panel.fidelity.hint')}</div>
+          </div>
         )}
         <footer className="dsh-pe-foot">
           <span className="dsh-pe-grow" />
@@ -268,7 +307,7 @@ export function ResultPanel(props: ResultPanelProps): ReactNode {
               <button type="button" className="dsh-pe-btn-action plain" onClick={copy}>
                 {copied === 'ok' ? t('panel.copied') : copied === 'failed' ? t('panel.copyFailed') : t('panel.copy')}
               </button>
-              <button type="button" className="dsh-pe-btn-action primary" onClick={onApply}>{t('panel.apply')}</button>
+              <button type="button" className="dsh-pe-btn-action primary" disabled={applyBlocked} title={applyBlocked ? t('panel.apply.blocked') : undefined} onClick={onApply}>{t('panel.apply')}</button>
             </>
           )}
           {state.phase !== 'result' && (

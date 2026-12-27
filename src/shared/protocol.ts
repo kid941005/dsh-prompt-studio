@@ -5,6 +5,8 @@
  * @module dsh-prompt-studio/shared/protocol
  */
 
+import type { FidelityReport } from './fidelity'
+
 /** Host route path the browser half POSTs the draft to. */
 export const ENHANCE_ENDPOINT = '/prompt-enhance/enhance'
 
@@ -59,6 +61,11 @@ export interface EnhanceResult {
   model: string
   /** Wall-clock duration of the model call in milliseconds. */
   elapsedMs: number
+  /**
+   * Deterministic check that protected literals from the draft survived the
+   * rewrite verbatim. Optional for older hosts; current hosts always attach it.
+   */
+  fidelity?: FidelityReport
 }
 
 /**

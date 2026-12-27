@@ -6,6 +6,7 @@
  */
 
 import { ENHANCE_ENDPOINT, ENHANCE_STREAM_ENDPOINT, type EnhanceError, type EnhanceErrorCode, type EnhanceRequestBody, type EnhanceResult, type EnhanceStreamEvent } from '../shared/protocol'
+import type { FidelityKind, FidelityMismatch, FidelityReport } from '../shared/fidelity'
 
 /** Typed fetch failure carrying the wire error. */
 export class EnhanceClientError extends Error {
@@ -56,6 +57,32 @@ function parseError(value: unknown): EnhanceError {
   return { code: 'internal', message: '宿主服务返回异常。' }
 }
 
+const FIDELITY_KINDS = new Set<FidelityKind>(['fenced-code', 'inline-code', 'url', 'placeholder', 'quoted', 'path', 'identifier', 'number'])
+
+/** Validate the optional deterministic report without dropping unknown fields silently. */
+function parseFidelity(value: unknown): FidelityReport | undefined {
+  const record = value as Partial<FidelityReport> | null
+  if (
+    record === null || typeof record !== 'object'
+    || typeof record.ok !== 'boolean'
+    || typeof record.checked !== 'number' || !Number.isFinite(record.checked) || record.checked < 0
+    || !Array.isArray(record.mismatches)
+  ) return undefined
+  const mismatches: FidelityMismatch[] = []
+  for (const item of record.mismatches) {
+    const entry = item as Partial<FidelityMismatch> | null
+    if (
+      entry === null || typeof entry !== 'object'
+      || typeof entry.kind !== 'string' || !FIDELITY_KINDS.has(entry.kind as FidelityKind)
+      || typeof entry.value !== 'string'
+      || typeof entry.expected !== 'number' || !Number.isFinite(entry.expected) || entry.expected < 0
+      || typeof entry.actual !== 'number' || !Number.isFinite(entry.actual) || entry.actual < 0
+    ) return undefined
+    mismatches.push({ kind: entry.kind as FidelityKind, value: entry.value, expected: entry.expected, actual: entry.actual })
+  }
+  return { ok: record.ok, checked: record.checked, mismatches }
+}
+
 /** Strictly narrow one success value; anything malformed is a client-visible error. */
 function parseResult(value: unknown): EnhanceResult {
   const record = value as Partial<EnhanceResult> | null
@@ -66,7 +93,15 @@ function parseResult(value: unknown): EnhanceResult {
     && typeof record.model === 'string' && record.model !== ''
     && typeof record.elapsedMs === 'number' && Number.isFinite(record.elapsedMs)
   ) {
-    return { text: record.text, provider: record.provider, model: record.model, elapsedMs: record.elapsedMs }
+    const result: EnhanceResult = { text: record.text, provider: record.provider, model: record.model, elapsedMs: record.elapsedMs }
+    if (record.fidelity !== undefined) {
+      const fidelity = parseFidelity(record.fidelity)
+      if (fidelity === undefined) {
+        throw new EnhanceClientError({ code: 'internal', message: '宿主服务返回了无法解析的保真校验结果。' })
+      }
+      result.fidelity = fidelity
+    }
+    return result
   }
   throw new EnhanceClientError({ code: 'internal', message: '宿主服务返回了无法解析的结果。' })
 }

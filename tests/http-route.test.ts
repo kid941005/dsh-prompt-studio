@@ -178,8 +178,33 @@ describe('POST /prompt-enhance/enhance (real http)', () => {
     expect(headers.get('cache-control')).toBe('no-store')
     expect(json).toMatchObject({
       ok: true,
-      value: { text: '角色：Python 工程师。\n目标：写一个爬虫。', provider: 'zhipu', model: 'glm-5.3' },
+      value: {
+        text: '角色：Python 工程师。\n目标：写一个爬虫。',
+        provider: 'zhipu', model: 'glm-5.3',
+        fidelity: { ok: true, checked: 0, mismatches: [] },
+      },
     })
+  })
+
+  it('returns a fidelity mismatch as a reviewable 200 result rather than an upstream error', async () => {
+    const server = mount(makeLlm(() => streamOf(['请把超时改成一分钟。'], [{ type: 'finish', reason: { kind: 'stop' } }])))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { status, json } = await call(server, 'POST', JSON.stringify({ text: '把超时设为 30 秒。' }))
+      expect(status).toBe(200)
+      expect(json).toMatchObject({
+        ok: true,
+        value: {
+          fidelity: {
+            ok: false,
+            checked: 1,
+            mismatches: [{ kind: 'number', value: '30', expected: 1, actual: 0 }],
+          },
+        },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it('trims spaced provider/model from settings before the adapter call', async () => {

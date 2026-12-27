@@ -13,6 +13,7 @@ import { checkInputText, formatInputCheck, type HostLocale } from './shared/vali
 import { type Config } from './config'
 import { formatEnhanceError, toEnhanceError } from './enhancer'
 import { runEnhance, sessionRouteOf } from './orchestrate'
+import type { FidelityMismatch, FidelityReport } from './shared/fidelity'
 
 /** Structural face of the commands registry (optional service). */
 interface CommandsFace {
@@ -24,6 +25,38 @@ function detectCommandLocale(raw: string): HostLocale {
   if (/[\u3400-\u9fff\uf900-\ufaff]/.test(raw)) return 'zh'
   if (/[A-Za-z]/.test(raw)) return 'en'
   return 'zh'
+}
+
+/** Render one protected literal safely inside the command plane's plain text. */
+function displayLiteral(value: string): string {
+  const clipped = value.length > 80 ? value.slice(0, 77) + '…' : value
+  return JSON.stringify(clipped)
+}
+
+function describeMismatch(mismatch: FidelityMismatch, locale: HostLocale): string {
+  const showCounts = mismatch.expected > 1 || mismatch.actual > 0
+  const counts = showCounts
+    ? (locale === 'en' ? ' (expected ' + mismatch.expected + ', found ' + mismatch.actual + ')' : '（需要 ' + mismatch.expected + ' 处，仅保留 ' + mismatch.actual + ' 处）')
+    : ''
+  return '- ' + displayLiteral(mismatch.value) + counts
+}
+
+/**
+ * Command-plane message for a rewrite that failed the deterministic check.
+ * /enhance never presents such a result as a success; the composer panel keeps
+ * the result visible for comparison but blocks applying it.
+ */
+export function formatFidelityFailure(report: FidelityReport, locale: HostLocale): string {
+  const shown = report.mismatches.slice(0, 8)
+  const lines = shown.map((mismatch) => describeMismatch(mismatch, locale))
+  if (report.mismatches.length > shown.length) {
+    const extra = report.mismatches.length - shown.length
+    lines.push(locale === 'en' ? '… and ' + extra + ' more' : '… 另有 ' + extra + ' 项')
+  }
+  const heading = locale === 'en'
+    ? 'The rewrite did not pass the fidelity check: it did not preserve the following protected literals verbatim, so it was not returned as a successful enhancement. Your original text is unchanged.'
+    : '增强结果未通过保真校验：模型输出没有逐字保留以下需保留的内容，因此未作为成功结果返回。原稿未改动。'
+  return [heading, ...lines].join('\n')
 }
 
 /**
@@ -74,6 +107,9 @@ export function registerEnhanceCommand(ctx: Context, readConfig: () => Config): 
           signal: invocation.signal,
           sessionId: invocation.agent.session.id,
         })
+        if (value.fidelity?.ok === false) {
+          return { kind: 'error', text: formatFidelityFailure(value.fidelity, locale) }
+        }
         return { kind: 'success', text: value.text }
       } catch (error) {
         return { kind: 'error', text: formatEnhanceError(toEnhanceError(error), locale) }
