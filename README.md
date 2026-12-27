@@ -1,18 +1,20 @@
-# dsh-prompt-enhance
+# dsh-prompt-studio
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 ![DeepSeek Harness plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f46e5)
 
-**Prompt rewriting and smart composer enhancements for the [DeepSeek Harness](https://github.com/deepseek-ai) web GUI — in one plugin.**
+**Prompt Studio — prompt rewriting and smart composer enhancements for the [DeepSeek Harness](https://github.com/deepseek-ai) web GUI, in one plugin.**
 
 English | [简体中文](./README.zh-CN.md)
 
-This repository builds on [rongxingda/dsh-prompt-enhance](https://github.com/rongxingda/dsh-prompt-enhance) and integrates the composer enhancement suite extracted from `dsh-codex-ui`. One package, one `prompt-enhance` entry, two groups of capabilities:
+This repository builds on [rongxingda/dsh-prompt-enhance](https://github.com/rongxingda/dsh-prompt-enhance) and integrates the composer enhancement suite extracted from `dsh-codex-ui` as **Prompt Studio**. One package (`dsh-prompt-studio`), two groups of capabilities:
 
 - **Prompt enhancement** — turn a rough draft into a structured prompt, compare before/after, then apply, copy, or undo.
 - **Composer enhancements** — inline input prediction, input history recall, and resizable composer width handles.
 
-> **Installation note:** This enhanced edition is distributed from this GitHub repository. The npm package named `dsh-prompt-enhance` is the upstream project and does not include these composer enhancements.
+> **Installation note:** This enhanced edition is distributed from this GitHub repository under the package name `dsh-prompt-studio`. The npm package named `dsh-prompt-enhance` is the upstream original and does not include these composer enhancements.
+
+For compatibility with existing profiles, the internal plugin id, settings namespace, and API routes remain `prompt-enhance`.
 
 ---
 
@@ -45,7 +47,7 @@ The built host and client bundles are committed under `lib/`, so installing from
 ### From GitHub (recommended)
 
 ```bash
-dsh plugin --profile web add github:kid941005/dsh-prompt-enhance
+dsh plugin --profile web add github:kid941005/dsh-prompt-studio
 # Restart dsh web (or the desktop app).
 ```
 
@@ -54,8 +56,8 @@ Replace `web` with your profile name, for example `desktop`.
 ### From a local checkout
 
 ```bash
-git clone https://github.com/kid941005/dsh-prompt-enhance.git
-cd dsh-prompt-enhance
+git clone https://github.com/kid941005/dsh-prompt-studio.git
+cd dsh-prompt-studio
 npm install
 npm run build
 dsh plugin --profile web add link:<absolute-path-to-checkout>
@@ -65,11 +67,11 @@ dsh plugin --profile web add link:<absolute-path-to-checkout>
 ### Uninstall
 
 ```bash
-dsh plugin --profile web remove dsh-prompt-enhance
+dsh plugin --profile web remove dsh-prompt-studio
 # Restart dsh web.
 ```
 
-If your DSH version leaves a stale entry behind, check the profile's `package.json` → `dsh.profile.bundles` and remove the `dsh-prompt-enhance` row.
+If your DSH version leaves a stale entry behind, check the profile's `package.json` → `dsh.profile.bundles` and remove the `dsh-prompt-studio` row. Profiles installed from the pre-rename edition may still list `dsh-prompt-enhance`; remove that old row instead.
 
 ## Usage
 
@@ -86,7 +88,7 @@ If your DSH version leaves a stale entry behind, check the profile's `package.js
 
 ### Composer enhancements
 
-Open the plugin settings section **Input Enhancements** (Settings → Plugins → `prompt-enhance` → Input Enhancements in the web GUI).
+Open the plugin settings section **Input Enhancements** (Settings → Plugins → **Prompt Studio** → Input Enhancements in the web GUI).
 
 #### Inline prediction
 
@@ -243,11 +245,11 @@ npm run smoke         # after build: load lib/ and smoke host routes/config swit
 
 After installing and restarting DSH:
 
-1. Plugin configuration shows the `prompt-enhance` settings section with all `composer*` fields.
+1. Plugin configuration shows the **Prompt Studio** settings section with all `composer*` fields.
 2. The ✨ button sits beside the send button; `Ctrl+Alt+E` triggers the same flow.
 3. Empty input shows a refusal panel; a valid draft shows a streaming preview with model info; Apply fills back; Undo restores; Copy works.
 4. `/enhance <text>` renders a copyable result without touching conversation history.
-5. Settings → Plugins → `prompt-enhance` → Input Enhancements shows prediction modes, the prediction model picker, and history scope.
+5. Settings → Plugins → **Prompt Studio** → Input Enhancements shows prediction modes, the prediction model picker, and history scope.
 6. A typing pause shows a ghost suggestion; `Tab` accepts, `Alt+↓` cycles, `Esc` dismisses; switching to Off stops suggestions.
 7. `↑` / `↓` recalls this session's history; after switching to Current workspace, inputs from other sessions with the same cwd are recalled too.
 8. Both sides of the new-session composer expose width handles; dragging resizes the input area and the preference persists.

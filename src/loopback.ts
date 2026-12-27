@@ -10,7 +10,7 @@
  * auth — this module is the sole fence: loopback-only by default, with an
  * explicit opt-in `trustedHosts` allowlist for reverse-proxy / remote-access
  * deployments.
- * @module dsh-prompt-enhance/loopback
+ * @module dsh-prompt-studio/loopback
  */
 
 import type { IncomingMessage } from 'node:http'

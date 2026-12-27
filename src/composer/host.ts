@@ -1,5 +1,5 @@
 /**
- * Host wiring for the input-enhance features inside dsh-prompt-enhance.
+ * Host wiring for the input-enhance features inside dsh-prompt-studio.
  * Mounted optionally behind webServer so the rewrite command keeps working in
  * profiles without a web server.
  */

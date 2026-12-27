@@ -12,7 +12,7 @@
  * `@deepseek-ai/dsh-client-ui-slots` (which now only ships the contract
  * types), and a hard type import of the old home would tie this half to a
  * package the runtime no longer ships.
- * @module dsh-prompt-enhance/client
+ * @module dsh-prompt-studio/client
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -97,7 +97,7 @@ export function apply(ctx: ClientContext): void {
       } catch (error) {
         return report('dictionary registration', error)
       }
-    }, 'dsh-prompt-enhance: dictionaries')
+    }, 'dsh-prompt-studio: dictionaries')
   })
 
   // Input-enhance has its own locale namespace so its keys never collide with
@@ -212,5 +212,5 @@ export function apply(ctx: ClientContext): void {
     }
     document.addEventListener('keydown', onKeyDown, true)
     return () => document.removeEventListener('keydown', onKeyDown, true)
-  }, 'dsh-prompt-enhance: shortcut')
+  }, 'dsh-prompt-studio: shortcut')
 }

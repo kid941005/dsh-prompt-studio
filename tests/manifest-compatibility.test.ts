@@ -71,10 +71,10 @@ describe('package.json DSH compatibility manifest', () => {
 
   it('exposes valid DSH Plugin Manager metadata, locales, and SVG icon', () => {
     expect(manifest.dsh?.manifestVersion).toBe(1)
-    const meta = readPluginMeta('dsh-prompt-enhance', pathToFileURL(resolve(root, 'package.json')).href)
+    const meta = readPluginMeta('dsh-prompt-studio', pathToFileURL(resolve(root, 'package.json')).href)
     expect(meta).toBeDefined()
     expect(meta?.error).toBeUndefined()
-    expect(meta?.title).toMatchObject({ en: 'Prompt enhance', zh: '提示词增强' })
+    expect(meta?.title).toMatchObject({ en: 'Prompt Studio', zh: '提示词工作台' })
     expect(meta?.description).toMatchObject({
       en: expect.stringContaining('Ctrl+Alt+E'),
       zh: expect.stringContaining('Ctrl+Alt+E'),

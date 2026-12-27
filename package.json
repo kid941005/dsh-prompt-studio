@@ -1,6 +1,6 @@
 {
-  "name": "dsh-prompt-enhance",
-  "description": "Prompt enhancement for the dsh web GUI: rewrite the composer draft into a well-structured prompt through the harness LLM service, preview the before/after, then fill back, copy, or undo. Original draft is always preserved.",
+  "name": "dsh-prompt-studio",
+  "description": "Prompt Studio for the DeepSeek Harness web GUI: rewrite composer drafts into well-structured prompts with preview, apply, and undo, plus inline input prediction, input history recall, and persistent composer width controls.",
   "version": "0.4.0",
   "type": "module",
   "icon": "./icon.svg",
@@ -94,17 +94,20 @@
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
+    "prompt-studio",
     "prompt",
-    "prompt-enhancement"
+    "prompt-enhancement",
+    "composer",
+    "input-prediction"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rongxingda/dsh-prompt-enhance.git"
+    "url": "git+https://github.com/kid941005/dsh-prompt-studio.git"
   },
   "bugs": {
-    "url": "https://github.com/rongxingda/dsh-prompt-enhance/issues"
+    "url": "https://github.com/kid941005/dsh-prompt-studio/issues"
   },
-  "homepage": "https://github.com/rongxingda/dsh-prompt-enhance#readme",
+  "homepage": "https://github.com/kid941005/dsh-prompt-studio#readme",
   "scripts": {
     "build": "tsc -p . && node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",

@@ -1,18 +1,20 @@
-# dsh-prompt-enhance
+# dsh-prompt-studio
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 ![DeepSeek Harness plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f46e5)
 
-**面向 [DeepSeek Harness](https://github.com/deepseek-ai) Web GUI 的提示词增强与智能输入框增强插件——一个包全部搞定。**
+**Prompt Studio（提示词工作台）——面向 [DeepSeek Harness](https://github.com/deepseek-ai) Web GUI 的提示词增强与智能输入框增强插件，一个包全部搞定。**
 
 [English](./README.md) | 简体中文
 
-本仓库基于 [rongxingda/dsh-prompt-enhance](https://github.com/rongxingda/dsh-prompt-enhance)，并把从 `dsh-codex-ui` 抽取的输入框增强套件整合进来。仍然只有一个包、一个 `prompt-enhance` 入口，但提供两类能力：
+本仓库基于 [rongxingda/dsh-prompt-enhance](https://github.com/rongxingda/dsh-prompt-enhance)，并把从 `dsh-codex-ui` 抽取的输入框增强套件整合进来，命名为 **Prompt Studio（提示词工作台）**。仍然只有一个包（`dsh-prompt-studio`），提供两类能力：
 
 - **提示词增强**：把粗糙草稿重写为结构化提示词，先对比原文与结果，再回填、复制或撤销。
 - **输入框增强**：智能输入预测、输入历史召回，以及可拖动的输入框宽度手柄。
 
-> **安装说明：** 本增强版从当前 GitHub 仓库分发。npm 上名为 `dsh-prompt-enhance` 的包是上游原版，不包含这些输入框增强功能。
+> **安装说明：** 本增强版从当前 GitHub 仓库分发，包名为 `dsh-prompt-studio`。npm 上名为 `dsh-prompt-enhance` 的包是上游原版，不包含这些输入框增强功能。
+
+为兼容已有 Profile，内部插件 id、设置命名空间和 API 路由仍保留为 `prompt-enhance`。
 
 ---
 
@@ -45,7 +47,7 @@ Host 与 Client 的构建产物已提交在 `lib/` 中，因此从 GitHub 安装
 ### 从 GitHub 安装（推荐）
 
 ```bash
-dsh plugin --profile web add github:kid941005/dsh-prompt-enhance
+dsh plugin --profile web add github:kid941005/dsh-prompt-studio
 # 重启 dsh web（或桌面应用）
 ```
 
@@ -54,8 +56,8 @@ dsh plugin --profile web add github:kid941005/dsh-prompt-enhance
 ### 从本地检出安装
 
 ```bash
-git clone https://github.com/kid941005/dsh-prompt-enhance.git
-cd dsh-prompt-enhance
+git clone https://github.com/kid941005/dsh-prompt-studio.git
+cd dsh-prompt-studio
 npm install
 npm run build
 dsh plugin --profile web add link:<本地仓库绝对路径>
@@ -65,11 +67,11 @@ dsh plugin --profile web add link:<本地仓库绝对路径>
 ### 卸载
 
 ```bash
-dsh plugin --profile web remove dsh-prompt-enhance
+dsh plugin --profile web remove dsh-prompt-studio
 # 重启 dsh web
 ```
 
-如果你的 DSH 版本卸载后仍有残留条目，请检查 Profile 的 `package.json` → `dsh.profile.bundles`，删除其中的 `dsh-prompt-enhance` 行。
+如果你的 DSH 版本卸载后仍有残留条目，请检查 Profile 的 `package.json` → `dsh.profile.bundles`，删除其中的 `dsh-prompt-studio` 行。从改名前的增强版安装的 Profile 可能仍列着 `dsh-prompt-enhance`，此时删除旧行即可。
 
 ## 使用方法
 
@@ -86,7 +88,7 @@ dsh plugin --profile web remove dsh-prompt-enhance
 
 ### 输入框增强
 
-在插件设置中打开 **输入框增强**（Web GUI：设置 → 插件配置 → `prompt-enhance` / 提示词增强 → 输入框增强）。
+在插件设置中打开 **输入框增强**（Web GUI：设置 → 插件配置 → **提示词工作台** → 输入框增强）。
 
 #### 智能输入预测
 
@@ -243,11 +245,11 @@ npm run smoke         # 构建后加载 lib/，冒烟 Host 路由/配置切换�
 
 安装并重启 DSH 后：
 
-1. 插件配置中出现 `prompt-enhance` 设置区，并显示全部 `composer*` 字段。
+1. 插件配置中出现 **提示词工作台** 设置区，并显示全部 `composer*` 字段。
 2. ✨ 按钮位于发送按钮旁；`Ctrl+Alt+E` 触发相同流程。
 3. 空输入显示拒绝提示；有效草稿显示流式预览与模型信息；回填生效；撤销可恢复原文；复制可用。
 4. `/enhance <文本>` 返回可复制结果，且不写入对话历史。
-5. 设置 → 插件配置 → `prompt-enhance` → 输入框增强 显示预测三档、预测模型选择器和历史召回范围。
+5. 设置 → 插件配置 → **提示词工作台** → 输入框增强 显示预测三档、预测模型选择器和历史召回范围。
 6. 打字停顿后出现灰色建议；`Tab` 采纳、`Alt+↓` 切换、`Esc` 忽略；切到关闭后不再请求建议。
 7. 输入框内 `↑` / `↓` 可召回当前会话历史；切到「当前工作区」后，同 cwd 的其他会话输入也能召回。
 8. 新会话输入框两侧显示宽度手柄；拖动可调整宽度且偏好会保留。

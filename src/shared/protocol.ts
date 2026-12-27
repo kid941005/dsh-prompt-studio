@@ -2,7 +2,7 @@
  * Wire contract shared by the host route and the browser half: one enhance
  * POST and its typed responses. Pure types and constants only, safe to
  * bundle into both halves.
- * @module dsh-prompt-enhance/shared/protocol
+ * @module dsh-prompt-studio/shared/protocol
  */
 
 /** Host route path the browser half POSTs the draft to. */
@@ -37,6 +37,8 @@ export const PROMPT_ENHANCE_ROW_IDS: readonly string[] = [
   'prompt-enhance',
   'dsh-prompt-enhance',
   'web-ui-prompt-enhance',
+  // Package name after the Prompt Studio rename; kept last so legacy ids win.
+  'dsh-prompt-studio',
 ]
 
 /** Request body of one enhance call. */
