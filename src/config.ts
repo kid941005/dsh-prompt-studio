@@ -27,6 +27,12 @@ export type StrategyMode = 'replace-default' | 'extend-default'
  */
 export type ReasoningEffortChoice = 'off' | 'low' | 'high' | 'inherit'
 
+/** Input-enhance prediction engine switch: auto respects competing prediction plugins. */
+export type ComposerPredictionChoice = 'auto' | 'on' | 'off'
+
+/** Reasoning budget forwarded to the input-enhance prediction call; inherit omits it. */
+export type ComposerReasoningEffortChoice = 'inherit' | 'off' | 'low' | 'high' | 'max'
+
 /** The plugin's deployed configuration. */
 export interface Config {
   /** Master switch; off hides the composer button and disables all triggers. */
@@ -93,6 +99,26 @@ export interface Config {
   contextMaxMessages: number
   /** Context window depth: character budget of the assembled history snippet; 0 admits none. */
   contextMaxChars: number
+  /** Input-enhance prediction engine: auto (default, yields to competing prediction plugins), on, or off. */
+  composerPrediction: ComposerPredictionChoice
+  /** Prediction model provider override; must be paired with composerModel. */
+  composerProvider?: string
+  /** Prediction model override; must be paired with composerProvider. */
+  composerModel?: string
+  /** Reasoning budget for prediction calls; inherit omits the field. */
+  composerReasoningEffort: ComposerReasoningEffortChoice
+  /** Output token budget of one input-enhance prediction call. */
+  composerMaxOutputTokens: number
+  /** End-to-end deadline of one input-enhance prediction call. */
+  composerTimeoutMs: number
+  /** Recent messages read as prediction context. */
+  composerMaxMessages: number
+  /** Character budget of the prediction context. */
+  composerMaxChars: number
+  /** Maximum inline predictions returned per request. */
+  composerMaxSuggestions: number
+  /** Maximum tool notes included in the prediction context. */
+  composerMaxToolNotes: number
   /**
    * Extra `host` or `host:port` authorities admitted by the plugin's fallback
    * fence on older hosts (`dsh <= 0.2.2`) that lack route-level peer auth.
@@ -123,6 +149,14 @@ export const DEFAULT_CONFIG: Config = {
   contextAware: true,
   contextMaxMessages: 8,
   contextMaxChars: 4000,
+  composerPrediction: 'auto',
+  composerReasoningEffort: 'inherit',
+  composerMaxOutputTokens: 1024,
+  composerTimeoutMs: 20000,
+  composerMaxMessages: 10,
+  composerMaxChars: 8000,
+  composerMaxSuggestions: 3,
+  composerMaxToolNotes: 6,
   trustedHosts: [],
 }
 
@@ -167,11 +201,23 @@ export const Config = z.object({
   contextAware: z.boolean().default(DEFAULT_CONFIG.contextAware).description('上下文感知：读取当前会话近期对话，用于消解指代、补全省略与术语约束；无历史或历史不足时自动回退为单条增强，不臆造信息').volatile(),
   contextMaxMessages: z.number().step(1).min(0).max(50).default(DEFAULT_CONFIG.contextMaxMessages).description('上下文窗口（条数）：最多参考最近多少条 user/assistant 轮次；0 表示不参考').volatile(),
   contextMaxChars: z.number().step(1).min(0).max(100000).default(DEFAULT_CONFIG.contextMaxChars).description('上下文窗口（字数）：历史片段的字符预算，从最新一条向前装配；0 表示不参考').volatile(),
+  composerPrediction: z.union(['auto', 'on', 'off']).default(DEFAULT_CONFIG.composerPrediction).description('输入框增强 · 智能输入预测：auto 自动启用并在检测到其它预测插件时避让；on 强制启用；off 关闭预测（其它输入框增强能力保留）').volatile(),
+  composerProvider: z.string().description('输入框增强 · 预测模型 provider（与 composerModel 必须成对填写；留空跟随当前会话模型）').volatile(),
+  composerModel: z.string().description('输入框增强 · 预测模型 model（与 composerProvider 必须成对填写；留空跟随当前会话模型）').volatile(),
+  composerReasoningEffort: z.union(['inherit', 'off', 'low', 'high', 'max']).default(DEFAULT_CONFIG.composerReasoningEffort).description('输入框增强 · 预测推理预算：inherit 不传该字段；off/low 更省，预测是轻量任务').volatile(),
+  composerMaxOutputTokens: z.number().step(1).min(16).max(4096).default(DEFAULT_CONFIG.composerMaxOutputTokens).description('输入框增强 · 单次预测的输出 token 上限').volatile(),
+  composerTimeoutMs: z.number().step(1).min(1000).max(120000).default(DEFAULT_CONFIG.composerTimeoutMs).description('输入框增强 · 单次预测的超时（毫秒）').volatile(),
+  composerMaxMessages: z.number().step(1).min(2).max(40).default(DEFAULT_CONFIG.composerMaxMessages).description('输入框增强 · 预测读取的最近消息条数').volatile(),
+  composerMaxChars: z.number().step(1).min(500).max(40000).default(DEFAULT_CONFIG.composerMaxChars).description('输入框增强 · 预测上下文的字符预算').volatile(),
+  composerMaxSuggestions: z.number().step(1).min(1).max(5).default(DEFAULT_CONFIG.composerMaxSuggestions).description('输入框增强 · 每次请求最多返回的预测条数').volatile(),
+  composerMaxToolNotes: z.number().step(1).min(0).max(20).default(DEFAULT_CONFIG.composerMaxToolNotes).description('输入框增强 · 预测上下文最多携带的工具备注条数').volatile(),
   trustedHosts: z.array(z.string()).default(DEFAULT_CONFIG.trustedHosts).description('仅用于 dsh <= 0.2.2 经反向代理/远程访问时额外放行的 Host 白名单（填裸 host 或 host:port，如 dsh.example.com、192.168.1.10:3080，勿带协议与路径；默认空，仅允许本机回环）。dsh >= 0.2.3 由宿主统一鉴权自动放行，无需填写。安全提示：旧版 dsh 插件路由无独立 token，请确保反向代理层已启用访问鉴权并透传原始 Host').volatile(),
 })
 
 /** Validated reasoning choices; `inherit` means "send no effort field at all". */
 const REASONING_CHOICES: readonly ReasoningEffortChoice[] = ['off', 'low', 'high', 'inherit']
+const COMPOSER_PREDICTION_CHOICES: readonly ComposerPredictionChoice[] = ['auto', 'on', 'off']
+const COMPOSER_REASONING_CHOICES: readonly ComposerReasoningEffortChoice[] = ['inherit', 'off', 'low', 'high', 'max']
 
 /**
  * Normalize a stored reasoning choice. Anything unrecognized — a section stored
@@ -258,6 +304,17 @@ export function resolveConfig(config: Partial<Config>): Config {
     }
     return value
   }
+  const stringOrUndefined = (value: unknown, name: string): string | undefined => {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string') throw new Error(`prompt-enhance: ${name} 必须是字符串`)
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+  const composerProvider = stringOrUndefined(config.composerProvider, 'composerProvider')
+  const composerModel = stringOrUndefined(config.composerModel, 'composerModel')
+  if ((composerProvider === undefined) !== (composerModel === undefined)) {
+    throw new Error('prompt-enhance: composerProvider 与 composerModel 必须成对填写（要么都填，要么都留空以跟随当前会话模型）')
+  }
   return {
     enabled,
     provider: pairOrUndefined(provider),
@@ -285,6 +342,16 @@ export function resolveConfig(config: Partial<Config>): Config {
     contextAware: typeof config.contextAware === 'boolean' ? config.contextAware : DEFAULT_CONFIG.contextAware,
     contextMaxMessages: intInRange(config.contextMaxMessages, 'contextMaxMessages', 0, 50, DEFAULT_CONFIG.contextMaxMessages),
     contextMaxChars: intInRange(config.contextMaxChars, 'contextMaxChars', 0, 100000, DEFAULT_CONFIG.contextMaxChars),
+    composerPrediction: COMPOSER_PREDICTION_CHOICES.find((choice) => choice === config.composerPrediction) ?? DEFAULT_CONFIG.composerPrediction,
+    composerProvider,
+    composerModel,
+    composerReasoningEffort: COMPOSER_REASONING_CHOICES.find((choice) => choice === config.composerReasoningEffort) ?? DEFAULT_CONFIG.composerReasoningEffort,
+    composerMaxOutputTokens: intInRange(config.composerMaxOutputTokens, 'composerMaxOutputTokens', 16, 4096, DEFAULT_CONFIG.composerMaxOutputTokens),
+    composerTimeoutMs: intInRange(config.composerTimeoutMs, 'composerTimeoutMs', 1000, 120000, DEFAULT_CONFIG.composerTimeoutMs),
+    composerMaxMessages: intInRange(config.composerMaxMessages, 'composerMaxMessages', 2, 40, DEFAULT_CONFIG.composerMaxMessages),
+    composerMaxChars: intInRange(config.composerMaxChars, 'composerMaxChars', 500, 40000, DEFAULT_CONFIG.composerMaxChars),
+    composerMaxSuggestions: intInRange(config.composerMaxSuggestions, 'composerMaxSuggestions', 1, 5, DEFAULT_CONFIG.composerMaxSuggestions),
+    composerMaxToolNotes: intInRange(config.composerMaxToolNotes, 'composerMaxToolNotes', 0, 20, DEFAULT_CONFIG.composerMaxToolNotes),
     trustedHosts: resolveTrustedHosts(config.trustedHosts),
   }
 }

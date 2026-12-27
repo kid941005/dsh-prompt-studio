@@ -27,6 +27,10 @@
 | 🔑 **零凭据配置** | 调用走 harness LLM 服务,密钥来自 harness 凭据存储 |
 | ⚙️ **配置热生效** | 模型覆盖、温度、预算、系统提示词、快捷键,全部在 设置 → 插件配置 即改即用 |
 | 🛡️ **草稿安全** | 空输入、超长、仅图片、含命令块在本地拦截;上游失败映射为可读提示;失败绝不改动草稿 |
+| ⌨️ **智能输入预测** | 打字停顿时在光标处续写,或在空输入框推测下一步;`Tab` 采纳、`Alt+↓` 切换候选、`Esc` 忽略;支持 关闭 / 仅续写 / 推测+续写 三档 |
+| 🧭 **预测调用模型** | 默认跟随当前会话,也可单独指定轻量模型以降低延迟与 token 费用 |
+| 🕘 **输入历史召回** | 在输入框内用 `↑` / `↓` 翻历史;召回范围可选当前会话(默认)或当前工作区(同一 cwd 共享) |
+| ↔️ **宽度手柄** | 新建页输入区两侧可拖拽调宽,沿用宿主的宽度偏好;偏好常驻,不受预测开关影响 |
 
 ![dsh web 中实机运行的预览面板:原文与增强结果并排,含模型信息与回填/复制操作](https://raw.githubusercontent.com/rongxingda/dsh-prompt-enhance/main/docs/evidence-prompt-enhance-panel.png)
 
@@ -56,7 +60,7 @@ flowchart LR
 - 实测环境:`0.1.1-rc.2`、`0.1.2-alpha.3`、`0.1.7-rc.2`、`0.2.0-rc.2`、`0.2.1-rc.2`、`0.2.1-rc.5`、**`0.2.2-rc.5`** 均已 boot 验证,并已完成对 **`0.2.3-alpha.4`** 与 **`0.3.0-rc.4` / `0.3.0-rc.5`** 的契约与兼容性闸门验证(插件层挂载、增强路由应答、客户端 bundle 构建通过;alpha 上走新版 `ctx.settings.installSection` 注册路径,`0.2.0-rc.2+` 上通过运行时的插件兼容性闸门)。`0.2.1-rc.5` 的适配方式是**逐包对比**:把插件编译所依赖的每个 `@deepseek-ai/dsh-*` 的 rc.2 与 rc.5 发布物做哈希比对,除 `dsh-client-ui-conversation` 之外**全部逐字节相同**;该包新增了 View 标签页的 More 菜单,以及草稿初始化上的 `whenDraftExists` 选项,都不在本插件使用的契约上。在 rc.5 的临时 profile 里:插件正常进入 loader 树,`/prompt-enhance/enhance` 对着在线模型返回真实结果,`/enhance-stream` 正常吐出 SSE 增量帧,宿主自己的 schema 导出把本条目列为 `config100`,且 **每个字段都带 `x-cordis.volatile`**(那次 16/16,加上 `reasoningEffort` 之后是 17/17)——正是 `SettingsForms.describe()` 决定要不要渲染设置页的那个条件。`0.2.1-rc.2` 的验证是**真实宿主的端到端冒烟**:在临时 profile 里装入本地构建后,增强路由对着在线模型返回了真实结果;把该 profile 的 `maxInputChars` 设为 `300` 后,400 字草稿被 `422 {count:400,max:300}` 拒绝,随后**不重启**把它改成 `20000`,同一份草稿立即通过——设置改动确实作用到下一次请求,而不是停在启动时的快照。其中 `0.2.0-rc.2` 的验证包含 **dsh 桌面应用**——也就是本插件日常实际运行的环境。在 `0.2.x` 运行时上,可能会发现**别的**插件从界面消失:凡 `peerDependencies` 把 `@deepseek-ai/dsh-*` 锁在旧区间的 bundle 都会被闸门跳过(实测被跳过的是 `dshmarket`、`dsh-find-plugin`、`dsh-better-sidebar`)。宿主在插件用到的几处 API 上做过破坏性变更:`@deepseek-ai/dsh-settings` 的注册入口在两条早期版本线之间变过,`0.1.5-rc.3` 起 settings 服务改为 `SettingsForms`(不再有同步 `get`),而 `0.2.x` 干脆**删掉了 `installSettingsSection` / `settingsNamespace` 导出**;`dsh-agent-default-model` 把全局默认模型收进了自己的 `ctx.agentDefaultModel.currentSelection()` 服务;浏览器侧的设置镜像则从 `ctx.settingsScope` 迁到了 `ctx.configForms`。插件对每一代形态均做运行时探测并自动适配,无需配置。
 - **`0.2.2-rc.5`**(2026-11-18 起 npm `latest`)上 0.3.4 的构建**原样可用**:`typecheck` 干净、24 文件 / 256 用例全绿、重建产物与已发布的 `lib/` 逐字节相同——所以这条适配线没有单独占一个版本号。插件编译依赖 11 个 `@deepseek-ai/dsh-*`;把它们的 `0.2.1-rc.5` 与 `0.2.2-rc.5` 发布物逐一对比,`InputActions.setDraft(text: string)`、`conversation.input.right` / `.dock` 槽位、整个 `dsh-settings` 类型目录、以及 `GenerateOptions`(`temperature`、`reasoningEffort`、`maxTokens`、`sessionId`)**全部未变**——这条线上新增的只是一个 `llm/models-updated` 事件和模型徽标元数据,插件都不读。唯一发生变化的契约是 `InputState.phase` 多出 `'sending'`,而按钮守卫写的是 `phase !== 'plain'`,新值自动**落进拒绝分支**(fail-closed),不会被误当成空闲输入框。在真实宿主里:插件层正常挂载,`/prompt-enhance/enhance` 2.5 秒返回改写结果,`/enhance-stream` 正常吐增量帧,宿主自己的 schema 导出显示该条目 **17/17 字段带 volatile**(在那次构建里列为 `config125`——`$defs` 编号是每次构建生成的,只能当证据,不能写死)。另外两条输入框行为的变化值得知道:草稿是在宿主确认接收消息之后才清空的,且发送期间输入框只读;附件改为进入输入框即上传——插件本身在有附件时就会拒绝增强。
 - **`0.3.0-rc.4` / `0.3.0-rc.5`**(当前 npm `latest` / `next`):编译与测试门禁现已运行在 `@deepseek-ai/dsh-*@^0.3.0-rc.4`(`0.3.0-rc.5`)、`@deepseek-ai/cordis@^4.2.1`、`@deepseek-ai/schemastery@3.20.1` 与 **React 19.3**(`@types/react` `~19.3.0`,对齐 `0.2.3-alpha.2` 起客户端迁移至 React 19 的运行时)之上;`@deepseek-ai/dsh-client-ui-slots` 类型导入迁至 `/client` 子路径,开发依赖中由 `@deepseek-ai/dsh-session-store` 替代 `@deepseek-ai/dsh-session`,构建产物 `lib/` 保持 **19/19 字段带 volatile**(含新增 `promptStyle`),每次 `ctx.llm.stream` 调用固定携带 `purpose: 'prompt-enhance'`,且实时读取到残缺配置段时缺失字段自动回退为 `DEFAULT_CONFIG`。
-- **`0.4.0-rc.1`**(当前 npm `next`,自 `0.4.0-alpha.1` 升级):编译与测试门禁现已运行在 `@deepseek-ai/dsh-*@^0.4.0-rc.1`、`@deepseek-ai/cordis@^4.3.0`、`@deepseek-ai/schemastery@^3.18.5 || ^3.20.2-alpha.3`(解析到 `3.21.0`)与 **React 19.3** 之上。逐包比对 `0.4.0-alpha.1` 与 `0.4.0-rc.1` 的全部 15 个 `@deepseek-ai/*` 依赖包:9 个包 `.d.ts` 逐字节相同(含 `dsh-settings`、`dsh-host-webserver`、`dsh-session-store`、`dsh-app-boot`、`dsh-client-ui-slots`、`schemastery`),其余 6 个包(`dsh-client-ui-conversation`、`dsh-llm`、`dsh-commands`、`dsh-typert-protocol`、`dsh-client-locale`、`cordis`)均为新增导出或内部重构。插件使用的全部核心运行时契约(`conversation.input.right` / `.dock`、`resolveDraftInput`、`restoreCommand`、`InputState.phase`、`PeerScope`、`LlmRequestPurposeMap`、`MessageSourceMap`、`evaluatePluginCompatibility`、`readPluginMeta`)均保持不变,`lib/` 重建逐字节一致,25 文件 / 292 用例全绿。
+- **`0.4.0-rc.1`**(当前 npm `next`,自 `0.4.0-alpha.1` 升级):编译与测试门禁现已运行在 `@deepseek-ai/dsh-*@^0.4.0-rc.1`、`@deepseek-ai/cordis@^4.3.0`、`@deepseek-ai/schemastery@^3.18.5 || ^3.20.2-alpha.3`(解析到 `3.21.0`)与 **React 19.3** 之上。逐包比对 `0.4.0-alpha.1` 与 `0.4.0-rc.1` 的全部 15 个 `@deepseek-ai/*` 依赖包:9 个包 `.d.ts` 逐字节相同(含 `dsh-settings`、`dsh-host-webserver`、`dsh-session-store`、`dsh-app-boot`、`dsh-client-ui-slots`、`schemastery`),其余 6 个包(`dsh-client-ui-conversation`、`dsh-llm`、`dsh-commands`、`dsh-typert-protocol`、`dsh-client-locale`、`cordis`)均为新增导出或内部重构。插件使用的全部核心运行时契约(`conversation.input.right` / `.dock`、`resolveDraftInput`、`restoreCommand`、`InputState.phase`、`PeerScope`、`LlmRequestPurposeMap`、`MessageSourceMap`、`evaluatePluginCompatibility`、`readPluginMeta`)均保持不变,`lib/` 重建逐字节一致,25 文件 / 292 用例全绿。集成输入框增强后为 27 文件 / 306 用例全绿(见下文「输入框增强」与「开发」)。
 - 上界覆盖整条 `0.4.x` 线(含其预发布版本),`< 0.5.0-0` 同时排除尚未验证的 `0.5.x` 正式版与预发布版。顶层 `engines.dsh` **由 `@deepseek-ai/dsh-app-boot` 强制校验**:宿主启动预检会把不匹配的条目直接 `disabled = true`,要放行必须显式豁免或 `--accept-risk`。所以这个区间写错的结果是**插件不加载**,而不是"只提示一下"。
 - Node `^22.19.0 || >=24.0.0`(仅从源码构建时需要)
 - 浏览器侧 peer `react` / `react-dom`(`^18.2.0 || ^19.0.0`,同时覆盖 `dsh <= 0.2.2` 的 React 18 与 `dsh >= 0.2.3-alpha.2` 的 React 19)由 Web 壳的模块注册表提供。宿主半区用到的 `@deepseek-ai/dsh-llm` 是**由 dsh 宿主提供的运行时模块,不从 npm 安装**(`lib/` 产物把包引用全部保持为外部),因此声明为**可选** peer:未提供它的环境不会出现安装警告,增强时按正常错误路径报错,而不是加载失败。
@@ -111,6 +115,15 @@ dsh plugin --profile web remove dsh-prompt-enhance
 
 **语言一致性**:重写策略默认要求模型保持输入语言(中文进中文出)——尽力而为的约束,无法严格保证。
 
+**输入框增强** —— 与「提示词增强」同包提供的输入体验增强,在 **设置 → 输入框增强** 卡片中配置:
+
+- **智能输入预测** —— 三档:`关闭`、`仅续写`(打字停顿后在光标处续写)、`推测+续写`(默认,同时启用空输入框下一步推测与行内续写)。建议出现后按 `Tab` 采纳、`Alt+↓` 切换候选、`Esc` 忽略。关闭后浏览器不再发起任何预测请求。预测只读取当前会话最近的对话(条数/字符预算可配)并调用计费的 LLM;不想让会话内容被带入预测时请关闭此模式。
+- **预测调用模型** —— 默认跟随当前会话模型;也可在卡片里单独选一个更轻量的模型(与提示词增强的 `provider`/`model` 相互独立,对应 `composerProvider` / `composerModel`)。
+- **历史召回范围** —— `当前会话`(默认)只召回本会话提交过的输入;`当前工作区` 与同一工作目录(cwd)下的所有会话共享。用 `↑` / `↓` 在输入框内翻阅,历史保存在页面内存,不写入插件存储。
+- **宽度手柄与样式** —— 输入区宽度初始化(默认最窄 640px,已有有效偏好不重置)与新建页两侧拖拽手柄常驻,不随预测开关关闭。
+
+当 `composerPrediction` 为 `auto`(默认)且 Profile 中已启用外部预测插件(如 `@michengai/dsh-codex-ui` 的 `codex-ui-composer` 或 `dsh-composer-predictions`)时,内置预测会自动避让,避免重复调用与 `Tab` 键冲突;需要接管时在配置中设为 `on`。
+
 ## 配置
 
 全部配置位于 `prompt-enhance` 设置命名空间,在 Web GUI 的 **设置 → 插件配置** 页编辑。改动作用于下一次调用——无需重启。每次增强都是一次计费的 LLM 调用——`reasoningEffort` 与 `maxOutputTokens` 约束单次花多少 token,并发/限流字段约束调用频率。
@@ -135,6 +148,15 @@ dsh plugin --profile web remove dsh-prompt-enhance
 | `contextMaxMessages` | `8` | 上下文窗口广度——最多参考多少条 user/assistant 轮;`0` 表示不参考 |
 | `contextMaxChars` | `4000` | 上下文窗口深度——历史片段的字符预算,从最新一条起向前装配;`0` 表示不参考 |
 | `trustedHosts` | `[]` | **旧宿主显式白名单(`dsh <= 0.2.2`)**——经反向代理或局域网访问 `dsh web` 时额外放行的裸 `host` 或 `host:port`(如 `dsh.example.com`、`192.168.1.10:3080`;禁止写协议、路径、通配符或回环地址)。在 **`dsh >= 0.2.3`** 上无需填写:宿主 webserver 已自带统一鉴权(含 `--trusted-host` 与会话 token/cookie)并向路由传入已验证的 `peer`,插件会自动放行。**安全提示:** `dsh <= 0.2.2` 的插件路由无独立 token,仅在反向代理层已开启访问鉴权且透传原始 `Host` 头时填写 |
+| `composerPrediction` | `auto` | 输入框增强·智能输入预测的站点级策略:`auto` 在检测到外部预测插件时自动避让,`on` 强制启用内置预测,`off` 关闭预测引擎(历史召回与宽度手柄仍可用)。总开关 `enabled: false` 会停用包括输入框增强在内的全部能力;关闭预测后浏览器不再发预测请求 |
+| `composerProvider` + `composerModel` | 空 | 预测专属模型路由,必须**成对**填写;都留空则跟随当前会话模型。与增强用的 `provider`/`model` 独立 |
+| `composerReasoningEffort` | `inherit` | 预测调用的推理档位:`inherit`(不指定、跟随模型默认)/ `off` / `low` / `high` / `max`。建议用默认或 `off` 降低延迟 |
+| `composerMaxOutputTokens` | `1024` | 单次预测的输出 token 上限,`16`–`4096` |
+| `composerTimeoutMs` | `20000` | 单次预测的端到端超时(毫秒),`1000`–`120000` |
+| `composerMaxMessages` | `10` | 预测参考的当前会话最近消息条数,`2`–`40` |
+| `composerMaxChars` | `8000` | 预测参考的会话上下文字符预算,`500`–`40000` |
+| `composerMaxSuggestions` | `3` | 预测候选数量,`1`–`5`;`Alt+↓` 循环切换 |
+| `composerMaxToolNotes` | `6` | 随预测上下文附带的最大工具调用摘要条数,`0`–`20`;`0` 表示不带 |
 | `provider` + `model` 取值 | — | 与 harness 设置一致:设置文件 `llm-pi-ai.providers` 下的键就是 provider(如 `zhipu`、`muyuu`),其 `models[].id` 就是 model(如 `glm-5.3-flash`)。示例:`provider: zhipu` + `model: glm-5.3-flash` |
 
 **模型路由优先级:** 设置成对覆盖 → 当前会话请求头中记录的路由 → 全局默认模型(`agent-default-model`)。三者都指不出路由时(例如全新会话且无默认模型),插件给出可操作的报错而不是乱猜。
@@ -229,7 +251,16 @@ dsh plugin --profile web remove dsh-prompt-enhance
 
 ```
 src/
-├── index.ts            宿主 apply():设置节 + 路由 + 命令
+├── index.ts            宿主 apply():设置节 + 路由 + 命令 + 输入框增强挂载
+├── composer/           输入框增强宿主半区(同一 prompt-enhance 条目)
+│   ├── host.ts         配置热读取:状态/模型路由 + 预测引擎生命周期(按配置签名重挂)
+│   ├── config.ts       composer* → 预测配置映射与冲突避让决策
+│   ├── composer-prediction.ts  预测/流式预测端点、上下文装配与模型调用
+│   ├── composer-models.ts      预测模型目录(带短时缓存)
+│   ├── composer-prediction-format.ts  预测文本/SSE 协议格式化
+│   ├── business-api.ts 端点常量与协议类型
+│   ├── host-services.ts 宿主服务适配
+│   └── profile-resolver.ts     Profile 与补丁定位(冲突插件探测)
 ├── config.ts           schemastery 模式 + 解析校验(成对路由)
 ├── prompts.ts          内置策略系统提示词 + <raw_prompt> 框架
 ├── enhancer.ts         ctx.llm 辅助调用(路由解析、超时竞速、finish 校验、
@@ -255,8 +286,16 @@ src/
     ├── shortcut.ts     纯函数的组合键解析 / 匹配
     ├── settings.ts     设置命名空间的客户端镜像
     ├── locales.ts      中英文字典(harness locale 命名空间)
-    └── styles.ts       自注入样式表(dsh-pe- 前缀类名)
+    ├── styles.ts       自注入样式表(dsh-pe- 前缀类名)
+    └── input-enhance/  输入框增强浏览器半区(独立命名空间 dsh-input-enhance)
+        ├── locales.ts  8 语言界面文案(设置卡片 / 预测浮层 / 历史提示)
+        ├── InputEnhanceSettingsSection.tsx  设置 → 输入框增强 卡片
+        └── composer/   index.tsx 可选挂载入口、预测浮层与预测状态、
+                        ComposerSettingsCard、PredictionModelPicker、
+                        InputHistoryDock + 历史范围/键盘、宽度手柄与样式
 ```
+
+**输入框增强的挂载方式:** 仍为单个 `prompt-enhance` 条目、单个包。宿主侧 `registerComposerEnhance` 经 `ctx.inject(['webServer'])` 可选挂载,不把 webServer 变成硬依赖;每次状态查询或配置变更时重读 `resolveConfig`,配置签名变化才重挂预测引擎。浏览器侧 `inject` 仍为空数组,输入框增强通过可选 `ctx.inject(['slots','locale','sessions','conversation','inputTriggers'])` 与独立字典 `dsh-input-enhance` 挂载;宿主服务缺失时只告警降级,不影响提示词增强。预测状态端点 `/api/dsh-input-enhance/composer` 与模型目录 `/api/dsh-input-enhance/composer/models` 返回 `no-store`。
 
 构建产物:`lib/index.js`(宿主半区,ESM,包引用保持外部)与 `lib/client.js`(浏览器半区,打包为 CJS 并包进 dsh web 壳要求的 `window.__ModuleLoader__.load({ id, factory })` 信封)。两者都随仓库提交,因此 GitHub 直装无需构建;CI 会在 `lib/` 与 `src/` 不一致时拒绝合并。
 
@@ -270,9 +309,10 @@ npm run typecheck     # tsc --noEmit
 npm test              # 单元 + 真实 HTTP + 组件测试套件
 npm run build         # 类型检查 + 双半区构建
 npm run watch         # esbuild 监听构建双半区
+npm run smoke         # 构建后加载 lib/ 产物,冒烟 Host 路由/配置切换与客户端插槽挂载
 ```
 
-**测试覆盖:** 输入校验(空 / 零宽字符 / 超长)、输出规范化(剥围栏、折行、拒空)、以桩 `ctx.llm` 流驱动的增强器(正常路径、AUTH/NO_ADAPTER/max-tokens 终结、空输出、挂起流失超时、预中止的调用方、路由优先级)、路由的真实 `node:http` 端到端套件(回环栅栏、方法守卫、畸形 body、结构化错误信封、停用开关)、撤销栈、快捷键解析与匹配、配置解析、客户端设置解码器。
+**测试覆盖:** 输入校验(空 / 零宽字符 / 超长)、输出规范化(剥围栏、折行、拒空)、以桩 `ctx.llm` 流驱动的增强器(正常路径、AUTH/NO_ADAPTER/max-tokens 终结、空输出、挂起流失超时、预中止的调用方、路由优先级)、路由的真实 `node:http` 端到端套件(回环栅栏、方法守卫、畸形 body、结构化错误信封、停用开关)、撤销栈、快捷键解析与匹配、配置解析、客户端设置解码器。输入框增强新增两组集成测试:`tests/composer-integration.test.ts` 覆盖 `composer*` 默认值/映射/成对与越界校验、状态与模型端点、`auto/on/off` 冲突避让与热切换、总开关停用、非法实时配置降级与恢复、无 webServer 降级;`tests/client-input-enhance.test.ts` 覆盖 `inject` 仍为空、双语/8 语言字典与各插槽注册、激活后样式/宽度/单次状态探测、宿主停用时彻底卸载、冲突避让时仅卸载预测槽。
 
 **发版流程(维护者):**
 
@@ -311,6 +351,11 @@ CI 在每次 push/PR 上运行类型检查 + 测试 + 构建,并在 `lib/` 与�
 3. 空输入 → 拒绝面板;有效草稿 → 预览含模型信息;回填生效;撤销恢复;复制可用。
 4. `/enhance <文本>` 输出可复制结果,且不进入模型历史。
 5. 三种模型路由都通:设置成对覆盖、会话模型、全局默认模型。
+6. 设置 → 输入框增强 出现卡片:三档预测、预测调用模型下拉、历史召回范围;修改后无需刷新页面。
+7. 输入框里打字停顿出现灰色建议,`Tab` 采纳、`Alt+↓` 切换、`Esc` 忽略;切到「关闭」后不再出现预测。
+8. 输入框内 `↑` / `↓` 可召回本会话历史;切到「当前工作区」后同一工作目录的其他会话输入也可召回。
+9. 新建页输入区两侧出现宽度拖柄,拖动后正文宽度跟随且偏好保留。
+10. 若 Profile 里还装着 `dsh-codex-ui` 的输入预测,默认 `auto` 下本插件自动避让;在配置把 `composerPrediction` 设为 `on` 后可接管。
 
 ## 致谢
 

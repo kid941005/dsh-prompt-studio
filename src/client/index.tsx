@@ -34,6 +34,9 @@ import { matchesShortcut, parseShortcut } from './shortcut'
 import { decodeClientSettings, getClientSettings, setClientSettings } from './settings'
 import { installClientSettingsSource } from './settings-source'
 import { PROMPT_ENHANCE_ROW_IDS } from '../shared/protocol'
+import { dictionaries as inputEnhanceDictionaries, NS as INPUT_ENHANCE_NS } from './input-enhance/locales'
+import { observeComposerEnhancements } from './input-enhance/composer'
+import { InputEnhanceSettingsSection } from './input-enhance/InputEnhanceSettingsSection'
 
 /** Locale namespace of the browser half. */
 export { NS }
@@ -41,7 +44,7 @@ export { NS }
 /** Structural face of the slot registry this half registers into. */
 interface SlotsFace {
   inject(name: string, callback: () => unknown): unknown
-  register(spec: { name: string; id: string; order?: number; locale?: string }, component: unknown): () => void
+  register(spec: { name: string; id: string; order?: number; locale?: string; label?: () => string }, component: unknown): () => void
 }
 
 // No hard service dependencies. Every service this half touches (`configForms`
@@ -97,6 +100,18 @@ export function apply(ctx: ClientContext): void {
     }, 'dsh-prompt-enhance: dictionaries')
   })
 
+  // Input-enhance has its own locale namespace so its keys never collide with
+  // the rewrite dictionaries above. Every service it needs is optional here.
+  ctx.inject(['locale'], (localeCtx: ClientContext) => {
+    ctx.effect(() => {
+      try {
+        return localeCtx.locale.register(INPUT_ENHANCE_NS, inputEnhanceDictionaries)
+      } catch (error) {
+        return report('input enhancement dictionary registration', error)
+      }
+    }, 'dsh-input-enhance: dictionaries')
+  })
+
   // Baseline before anything optional mounts: the bundled mirror equals the
   // host `DEFAULT_CONFIG`, so a profile without a settings surface still gets
   // a working button, guards, and shortcut instead of an unset mirror.
@@ -139,6 +154,41 @@ export function apply(ctx: ClientContext): void {
         return report('undo bar slot', error)
       }
     })
+  })
+
+  // Input-enhance settings card (prediction mode/model, history recall scope).
+  ctx.inject(['slots', 'locale'], (settingsCtx: ClientContext) => {
+    const slots = (settingsCtx as unknown as { slots?: SlotsFace }).slots
+    if (slots === undefined) return
+    return slots.inject('settings.section', () => {
+      try {
+        return slots.register(
+          {
+            name: 'settings.section',
+            id: 'dsh-input-enhance',
+            order: 100,
+            locale: INPUT_ENHANCE_NS,
+            label: () => (settingsCtx as unknown as { locale: { bind(ns: string): (key: string) => string } }).locale.bind(INPUT_ENHANCE_NS)('settings.nav'),
+          },
+          InputEnhanceSettingsSection as unknown as never,
+        )
+      } catch (error) {
+        return report('input enhancement settings section', error)
+      }
+    })
+  })
+
+  // Composer enhancements: prediction overlay, input width handles and ↑/↓
+  // history recall. The observer polls the host status only on mount/focus and
+  // when settings dialogs open or close, and degrades quietly when absent.
+  ctx.inject(['slots', 'locale', 'sessions', 'conversation', 'inputTriggers'], (composerCtx: ClientContext) => {
+    ctx.effect(() => {
+      try {
+        return observeComposerEnhancements(composerCtx)
+      } catch (error) {
+        return report('input enhancement composer wiring', error)
+      }
+    }, 'dsh-input-enhance: composer enhancements')
   })
 
   // The configurable shortcut: acts on the composer the user is working in;

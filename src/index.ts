@@ -14,6 +14,7 @@ import { installSettingsSource } from './settings-source'
 import { PROMPT_ENHANCE_ROW_IDS } from './shared/protocol'
 import { registerEnhanceRoute } from './enhance-routes'
 import { registerEnhanceCommand } from './enhance-command'
+import { registerComposerEnhance } from './composer/host'
 
 export const name = 'prompt-enhance'
 /**
@@ -39,6 +40,9 @@ export { normalizeOutput } from './shared/normalize'
 export { checkInputText } from './shared/validate'
 export { ENHANCE_ENDPOINT } from './shared/protocol'
 export type { EnhanceError, EnhanceResult, EnhanceRequestBody, EnhanceResponse, EnhanceErrorCode } from './shared/protocol'
+export { resolvePredictionDecision, toComposerPluginConfig } from './composer/config'
+export type { ComposerPluginConfig, PredictionDecision } from './composer/config'
+export type { ComposerPredictionChoice, ComposerReasoningEffortChoice } from './config'
 
 /**
  * Mount the host half.
@@ -85,4 +89,7 @@ export function apply(ctx: Context, config: PluginConfig = { ...DEFAULT_CONFIG }
   const readConfig = (): PluginConfig => resolveConfig(source.read() as PluginConfig)
   registerEnhanceRoute(ctx, readConfig)
   registerEnhanceCommand(ctx, readConfig)
+  // Input-enhance (prediction engine, model catalog, status) is optional: it
+  // waits for webServer and shares the master switch and live config reader.
+  registerComposerEnhance(ctx, readConfig)
 }

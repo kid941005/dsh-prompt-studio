@@ -13,8 +13,17 @@ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { apply } from '../src/index'
 import { DEFAULT_CONFIG } from '../src/config'
 
-/** A passing config with the pairing invariants satisfied. */
-const CONFIG = { ...DEFAULT_CONFIG }
+/**
+ * A passing config with the pairing invariants satisfied. Prediction is pinned
+ * off so these rewrite-route tests never depend on which plugins are installed
+ * in the developer's real DSH profile (auto mode probes that profile).
+ */
+const CONFIG = { ...DEFAULT_CONFIG, composerPrediction: 'off' as const }
+
+/** Routes owned by the rewrite feature; the input-enhance routes are tested separately. */
+function rewriteRoutes(captured: CapturedRoute[]): CapturedRoute[] {
+  return captured.filter(route => route.path.startsWith('/prompt-enhance'))
+}
 
 /** Registered route captured from the stub webServer. */
 interface CapturedRoute {
@@ -726,7 +735,7 @@ describe('route registration', () => {
     const { ctx, captured } = stubContext(makeLlm(() => streamOf(['x'], [{ type: 'finish', reason: { kind: 'stop' } }])))
     apply(ctx as never, CONFIG)
     apply(ctx as never, CONFIG)
-    expect(captured).toHaveLength(1)
+    expect(rewriteRoutes(captured)).toHaveLength(1)
   })
 
   it('registers a fresh route for a different context', () => {
@@ -734,8 +743,8 @@ describe('route registration', () => {
     const second = stubContext(makeLlm(() => streamOf(['x'], [{ type: 'finish', reason: { kind: 'stop' } }])))
     apply(first.ctx as never, CONFIG)
     apply(second.ctx as never, CONFIG)
-    expect(first.captured).toHaveLength(1)
-    expect(second.captured).toHaveLength(1)
+    expect(rewriteRoutes(first.captured)).toHaveLength(1)
+    expect(rewriteRoutes(second.captured)).toHaveLength(1)
   })
 
   it('re-mounts when the host replaces the webserver service', () => {
@@ -760,12 +769,12 @@ describe('route registration', () => {
       on: (): (() => void) => () => {},
     }
     apply(ctx as never, CONFIG)
-    expect(captured).toHaveLength(1)
+    expect(rewriteRoutes(captured)).toHaveLength(1)
 
     const stale = active
     active = { register: (route: CapturedRoute): (() => void) => { captured.push(route); return () => {} } }
     apply(ctx as never, CONFIG)
-    expect(captured).toHaveLength(2)
+    expect(rewriteRoutes(captured)).toHaveLength(2)
     expect(active).not.toBe(stale)
   })
 
@@ -775,16 +784,17 @@ describe('route registration', () => {
     // a stale admission gate, and a reload hit `duplicate prefix route`.
     const { ctx, captured, disposeAll, routeDisposals } = stubContext(makeLlm(() => streamOf(['x'], [{ type: 'finish', reason: { kind: 'stop' } }])))
     apply(ctx as never, CONFIG)
-    expect(captured).toHaveLength(1)
-    expect(routeDisposals()).toBe(0)
+    expect(rewriteRoutes(captured)).toHaveLength(1)
+    const before = routeDisposals()
 
     disposeAll()
-    expect(routeDisposals()).toBe(1)
+    // The rewrite route plus the input-enhance status/model routes all release.
+    expect(routeDisposals()).toBe(before + 3)
 
     // After the teardown the mount record is gone, so the next apply registers
     // again instead of believing a route it no longer owns is still live.
     apply(ctx as never, CONFIG)
-    expect(captured).toHaveLength(2)
+    expect(rewriteRoutes(captured)).toHaveLength(2)
   })
 })
 

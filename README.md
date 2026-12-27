@@ -27,6 +27,10 @@ Good agent prompts state *who the model should be*, *what to deliver*, *in what 
 | 🔑 **Zero credential setup** | Calls ride the harness LLM service; keys come from the harness credential store |
 | ⚙️ **Live settings** | Every knob (model override, temperature, budgets, system prompt, shortcut) hot-applies from Settings → 插件配置 |
 | 🛡️ **Draft safety** | Empty, over-length, images-only, and command-chip inputs are rejected locally; upstream failures are mapped to readable messages; the draft is never mutated on failure |
+| ⌨️ **Inline prediction** | Ghost suggestions while typing (at the caret) or on an empty composer; `Tab` accepts, `Alt+↓` cycles candidates, `Esc` dismisses; three modes: Off / Continuation only / Prediction & continuation |
+| 🧭 **Prediction model** | Follows the current session by default, or pick a dedicated lightweight model to cut latency and token cost |
+| 🕘 **Input history recall** | `↑` / `↓` inside the composer walks previously submitted inputs; scope is the current session (default) or the current workspace (shared by sessions with the same cwd) |
+| ↔️ **Width handles** | Drag either side of the new-session composer to resize it, reusing the host's width preference; always on, independent of the prediction switch |
 
 ![The preview panel running in dsh web: original and enhanced prompt side by side with model info, fill-back and copy actions](https://raw.githubusercontent.com/rongxingda/dsh-prompt-enhance/main/docs/evidence-prompt-enhance-panel.png)
 
@@ -56,7 +60,7 @@ The plugin is one npm package with two halves, following the dsh plugin conventi
 - Boot-verified on `0.1.1-rc.2`, `0.1.2-alpha.3`, `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.5`, and **`0.2.2-rc.5`**, and contract-/gate-verified against **`0.2.3-alpha.4`** and **`0.3.0-rc.4` / `0.3.0-rc.5`** (layer mounts, enhance route answers, client bundle builds; on alpha the plugin takes the newer `ctx.settings.installSection` registration path, and on `0.2.0-rc.2+` it passes the runtime's plugin-compatibility gate). `0.2.1-rc.5` was checked by diffing every `@deepseek-ai/dsh-*` package the plugin builds against: apart from `dsh-client-ui-conversation`, whose `lib/` gained a View-tabs More menu and a `whenDraftExists` option on draft initialization, the published trees are **byte-identical** to `0.2.1-rc.2`, and none of the additions touch a contract this plugin uses. On a temporary profile at `rc.5` the plugin composed into the loader tree, `/prompt-enhance/enhance` answered with a real model result, `/enhance-stream` emitted live SSE deltas, and the host's own schema dump showed the entry as `config100` with **every field carrying `x-cordis.volatile`** — 16 of 16 on that run, 17 of 17 once `reasoningEffort` landed — the exact condition `SettingsForms.describe()` checks before it renders a page. The `0.2.1-rc.2` check is a **real-host end-to-end smoke**: with the local build installed into a temporary profile, the enhance route returned a real model result; setting that profile's `maxInputChars` to `300` made a 400-character draft fail with `422 {count: 400, max: 300}`, and after editing the same profile to `20000` — **without restarting** — the identical draft went through, so a settings edit reaches the *next* request instead of staying at the boot-time snapshot. The `0.2.0-rc.2` checks include the **dsh desktop application** — the environment this plugin is normally used in. On a `0.2.x` runtime expect some *other* plugins to disappear from the UI: the gate skips any bundle whose `peerDependencies` pin an older `@deepseek-ai/dsh-*` range (observed: `dshmarket`, `dsh-find-plugin`, `dsh-better-sidebar`). The harness has broken several of the APIs this plugin touches: `@deepseek-ai/dsh-settings` changed its registration entry between the two early lines, from `0.1.5-rc.3` the settings service became `SettingsForms` (no synchronous `get`), and `0.2.x` **deleted the `installSettingsSection` / `settingsNamespace` exports outright**; `dsh-agent-default-model` moved the harness default model behind its own `ctx.agentDefaultModel.currentSelection()` service; and the browser-side settings mirror moved from `ctx.settingsScope` to `ctx.configForms`. The plugin probes every generation at runtime and adapts, no configuration needed.
 - **`0.2.2-rc.5`** (npm `latest` from 2026-11-18) runs the 0.3.4 build **unchanged**: `typecheck` clean, 24 files / 256 cases green, and a rebuild reproduces the released `lib/` byte for byte — this line needed no version of its own. The plugin builds against 11 `@deepseek-ai/dsh-*` packages; diffing their `0.2.1-rc.5` and `0.2.2-rc.5` tarballs leaves `InputActions.setDraft(text: string)`, the `conversation.input.right` / `.dock` slots, the entire `dsh-settings` type tree, and `GenerateOptions` (`temperature`, `reasoningEffort`, `maxTokens`, `sessionId`) **unchanged** — what was added on this line is an `llm/models-updated` event and model-badge metadata the plugin never reads. The one contract that moved is `InputState.phase`, which gained `'sending'`; the button guard is `phase !== 'plain'`, so the new value **fails closed** instead of being mistaken for an idle composer. In a real host the layer mounted, `/prompt-enhance/enhance` returned a rewritten draft in 2.5 s, `/enhance-stream` emitted live deltas, and the schema dump showed the entry with **17 of 17 fields volatile** (listed as `config125` on that build — the `$defs` index is generated per build and is evidence, not a stable name). Two harness behaviours changed around the composer and are worth knowing: the draft is cleared only once the host acknowledges the message and the composer stays read-only while sending, and attachments now upload as soon as they enter the composer — the plugin already declines to enhance while any attachment is present.
 - **`0.3.0-rc.4` / `0.3.0-rc.5`** (current npm `latest` / `next`): the build and test gates now compile and run against `@deepseek-ai/dsh-*@^0.3.0-rc.4` (`0.3.0-rc.5`), `@deepseek-ai/cordis@^4.2.1`, `@deepseek-ai/schemastery@3.20.1`, and **React 19.3** (`@types/react` `~19.3.0`, matching the client runtime move from React 18 to React 19 in `0.2.3-alpha.2`). `@deepseek-ai/dsh-client-ui-slots` type imports target the `/client` entry, `@deepseek-ai/dsh-session-store` replaces `@deepseek-ai/dsh-session` in devDependencies, and `lib/` rebuilds with **19 of 19 fields volatile** (including `promptStyle`), stamps `purpose: 'prompt-enhance'` on every `ctx.llm.stream` call, and tolerates sparse live config sections by falling back absent fields to `DEFAULT_CONFIG`.
-- **`0.4.0-rc.1`** (current npm `next`, up from `0.4.0-alpha.1`): build and test gates now compile and run against `@deepseek-ai/dsh-*@^0.4.0-rc.1`, `@deepseek-ai/cordis@^4.3.0`, `@deepseek-ai/schemastery@^3.18.5 || ^3.20.2-alpha.3` (resolved to `3.21.0`), and **React 19.3**. Diffing all 15 `@deepseek-ai/*` packages between `0.4.0-alpha.1` and `0.4.0-rc.1` shows 9 packages byte-identical in `.d.ts` (including `dsh-settings`, `dsh-host-webserver`, `dsh-session-store`, `dsh-app-boot`, `dsh-client-ui-slots`, and `schemastery`), and only additive / internal refactors in the remaining 6 (`dsh-client-ui-conversation`, `dsh-llm`, `dsh-commands`, `dsh-typert-protocol`, `dsh-client-locale`, `cordis`). Runtime contracts (`conversation.input.right` / `.dock`, `resolveDraftInput`, `restoreCommand`, `InputState.phase`, `PeerScope`, `LlmRequestPurposeMap`, `MessageSourceMap`, `evaluatePluginCompatibility`, `readPluginMeta`) remain intact, and `lib/` rebuilds byte-identically with 25 files / 292 cases green.
+- **`0.4.0-rc.1`** (current npm `next`, up from `0.4.0-alpha.1`): build and test gates now compile and run against `@deepseek-ai/dsh-*@^0.4.0-rc.1`, `@deepseek-ai/cordis@^4.3.0`, `@deepseek-ai/schemastery@^3.18.5 || ^3.20.2-alpha.3` (resolved to `3.21.0`), and **React 19.3**. Diffing all 15 `@deepseek-ai/*` packages between `0.4.0-alpha.1` and `0.4.0-rc.1` shows 9 packages byte-identical in `.d.ts` (including `dsh-settings`, `dsh-host-webserver`, `dsh-session-store`, `dsh-app-boot`, `dsh-client-ui-slots`, and `schemastery`), and only additive / internal refactors in the remaining 6 (`dsh-client-ui-conversation`, `dsh-llm`, `dsh-commands`, `dsh-typert-protocol`, `dsh-client-locale`, `cordis`). Runtime contracts (`conversation.input.right` / `.dock`, `resolveDraftInput`, `restoreCommand`, `InputState.phase`, `PeerScope`, `LlmRequestPurposeMap`, `MessageSourceMap`, `evaluatePluginCompatibility`, `readPluginMeta`) remain intact, and `lib/` rebuilds byte-identically with 25 files / 292 cases green. With composer enhancements integrated the suite has 27 files / 306 cases green (see "Composer enhancements" above and "Development" below).
 - The ceiling covers the whole `0.4.x` line (including its prereleases), while `< 0.5.0-0` excludes untested `0.5.x` releases and prereleases alike. Top-level `engines.dsh` **is enforced** by `@deepseek-ai/dsh-app-boot`: the host's boot preflight marks a mismatched entry `disabled = true`, and only an explicit exemption / `--accept-risk` gets past the refusal. A wrong range means the plugin does not load — not that it loads with a warning.
 - Node `^22.19.0 || >=24.0.0` (for building from source)
 - Browser peers `react` / `react-dom` (`^18.2.0 || ^19.0.0`, covering React 18 on `dsh <= 0.2.2` and React 19 on `dsh >= 0.2.3-alpha.2`) come from the web shell's module registry. The host-half module `@deepseek-ai/dsh-llm` is a **runtime module supplied by the dsh host and is not installed from npm** (the `lib/` bundles keep every package import external), so it is declared as an *optional* peer: an install that does not provide it produces no warning, and the plugin reports a normal error at enhance time rather than failing to load.
@@ -111,6 +115,15 @@ dsh plugin --profile web remove dsh-prompt-enhance
 
 **Language consistency**: the strategy instructs the model to mirror the input language (Chinese in → Chinese out). This is a best-effort instruction, not a hard guarantee.
 
+**Composer enhancements** — shipped in the same package as prompt enhancement and configured from the **Settings → 输入框增强** card:
+
+- **Inline prediction** — three modes: `Off`, `Continuation only` (continue at the caret after a typing pause), and `Prediction & continuation` (default: also speculate the next input on an empty composer). Press `Tab` to accept a suggestion, `Alt+↓` to cycle candidates, `Esc` to dismiss. With prediction off the browser sends no prediction requests at all. Prediction reads the most recent messages of the current session (bounded by the message/character budgets) and makes a billable LLM call; turn the mode off when you do not want that conversation context sent to the prediction model.
+- **Prediction model** — follows the active session model by default, or choose a lighter model just for prediction in the card (independent of the enhancement `provider`/`model`, mapped from `composerProvider` / `composerModel`).
+- **History recall scope** — `Current session` (default) recalls only inputs submitted in this session; `Current workspace` shares them across sessions with the same working directory (cwd). Press `↑` / `↓` in the composer to browse; history is kept in page memory and is not persisted to plugin storage.
+- **Width handles and styles** — the composer width is initialized (narrowest default 640px, an existing valid preference is never reset) and the two drag handles on the new-session page stay active even when prediction is off.
+
+When `composerPrediction` is `auto` (the default) and an external prediction plugin is active in the Profile (such as `@michengai/dsh-codex-ui`'s `codex-ui-composer` or `dsh-composer-predictions`), the built-in prediction yields automatically to avoid duplicate calls and `Tab` conflicts; set it to `on` to take over.
+
 ## Configuration
 
 Everything lives in the `prompt-enhance` settings namespace, edited from the web GUI's **Settings → 插件配置** page. Changes apply to the very next call — no restart. Every enhancement is one billable LLM call: `reasoningEffort` and `maxOutputTokens` bound how many tokens it spends, and the host-side concurrency/rate caps bound how often calls can be made.
@@ -135,6 +148,15 @@ Everything lives in the `prompt-enhance` settings namespace, edited from the web
 | `contextMaxMessages` | `8` | Context window breadth — how many recent `user`/`assistant` turns may ground the rewrite; `0` admits none |
 | `contextMaxChars` | `4000` | Context window depth — character budget of the assembled history snippet, spent newest-first so the most recent turns win when the budget is tight; `0` admits none |
 | `trustedHosts` | `[]` | **Legacy-host opt-in (`dsh <= 0.2.2`)** — extra bare `host` or `host:port` authorities (e.g. `dsh.example.com`, `192.168.1.10:3080`; no scheme, path, wildcard, or loopback literal) admitted when accessing `dsh web` through a reverse proxy or over a LAN. On **`dsh >= 0.2.3`**, leave this empty: the host webserver authenticates requests (including host `--trusted-host` and owner token/cookie) and passes a verified `peer` directly. **Security note:** legacy `dsh <= 0.2.2` plugin routes carry no route-level auth token, so only add hosts behind an authenticated proxy that forwards the original `Host` header |
+| `composerPrediction` | `auto` | Site-level policy for inline prediction: `auto` yields when an external prediction plugin is detected, `on` forces the built-in predictor, `off` disables the prediction engine (history recall and width handles keep working). The master `enabled: false` disables everything including composer enhancements; with prediction off the browser sends no prediction requests |
+| `composerProvider` + `composerModel` | empty | Dedicated route for prediction; must be filled as a **pair**, both empty follows the current session model. Independent of `provider`/`model` used by enhancement |
+| `composerReasoningEffort` | `inherit` | Reasoning budget for prediction calls: `inherit` (omit the field and follow the model default) / `off` / `low` / `high` / `max`. Keep the default or `off` for lower latency |
+| `composerMaxOutputTokens` | `1024` | Output token budget of one prediction call, `16`–`4096` |
+| `composerTimeoutMs` | `20000` | End-to-end deadline of one prediction call in milliseconds, `1000`–`120000` |
+| `composerMaxMessages` | `10` | Number of recent current-session messages prediction may read, `2`–`40` |
+| `composerMaxChars` | `8000` | Character budget of the session context sent with a prediction, `500`–`40000` |
+| `composerMaxSuggestions` | `3` | Number of prediction candidates, `1`–`5`; cycle with `Alt+↓` |
+| `composerMaxToolNotes` | `6` | Maximum number of tool-call notes attached to prediction context, `0`–`20`; `0` sends none |
 | `provider` + `model` values | — | Match the harness settings: each key under `llm-pi-ai.providers` (e.g. `zhipu`, `muyuu`) is a provider and each `models[].id` under it (e.g. `glm-5.3-flash`) is a model. Example pair: `provider: zhipu` + `model: glm-5.3-flash` |
 
 **Model routing precedence:** explicit settings pair → the route recorded in the current session's request header → the harness-wide default model (`agent-default-model`). If none of them names a route (e.g. a fresh session with no default model), the plugin fails with an actionable message instead of guessing.
@@ -229,7 +251,16 @@ The enhance route is served by your own dsh host and is **loopback-only by defau
 
 ```
 src/
-├── index.ts            host apply(): settings section + route + command
+├── index.ts            host apply(): settings section + route + command + composer mount
+├── composer/           composer enhancement host half (inside the same prompt-enhance entry)
+│   ├── host.ts         live config: status/models routes + prediction engine lifecycle (re-mount on config signature change)
+│   ├── config.ts       composer* → prediction config mapping and conflict-yield decision
+│   ├── composer-prediction.ts  prediction / streaming endpoints, context assembly, model calls
+│   ├── composer-models.ts      prediction model catalog (short-lived cache)
+│   ├── composer-prediction-format.ts  prediction text/SSE protocol formatting
+│   ├── business-api.ts endpoint constants and protocol types
+│   ├── host-services.ts host service adapters
+│   └── profile-resolver.ts     Profile and patch discovery (conflicting plugin detection)
 ├── config.ts           schemastery schema + resolution (paired route validation)
 ├── prompts.ts          built-in strategy system prompt + <raw_prompt> framing
 ├── enhancer.ts         the ctx.llm auxiliary call (route resolution, deadline
@@ -256,8 +287,16 @@ src/
     ├── shortcut.ts     pure combo parsing / matching
     ├── settings.ts     client mirror of the settings namespace
     ├── locales.ts      zh + en dictionaries (harness locale namespace)
-    └── styles.ts       self-injected stylesheet (dsh-pe- prefixed classes)
+    ├── styles.ts       self-injected stylesheet (dsh-pe- prefixed classes)
+    └── input-enhance/  composer enhancement browser half (own namespace dsh-input-enhance)
+        ├── locales.ts  8-language UI copy (settings card / prediction overlay / history hint)
+        ├── InputEnhanceSettingsSection.tsx  Settings → 输入框增强 card
+        └── composer/   index.tsx optional mount entry, prediction overlay + state,
+                        ComposerSettingsCard, PredictionModelPicker,
+                        InputHistoryDock + history scope/keyboard, width handles + styles
 ```
+
+**How composer enhancements mount:** still one `prompt-enhance` entry and one package. On the host, `registerComposerEnhance` mounts optionally through `ctx.inject(['webServer'])`, so webServer never becomes a hard dependency; every status query or config change re-reads `resolveConfig`, and the prediction engine is re-mounted only when the config signature changes. On the browser, `inject` stays an empty array; composer enhancements attach through optional `ctx.inject(['slots','locale','sessions','conversation','inputTriggers'])` with their own `dsh-input-enhance` dictionary. Missing host services only log a warning and degrade, never breaking prompt enhancement. The prediction status endpoint `/api/dsh-input-enhance/composer` and model catalog `/api/dsh-input-enhance/composer/models` answer `no-store`.
 
 Build outputs: `lib/index.js` (host half, ESM, package imports kept external) and `lib/client.js` (browser half bundled to CJS inside the `window.__ModuleLoader__.load({ id, factory })` envelope the dsh web shell expects). Both are committed so GitHub installs need no build step; CI fails if `lib/` drifts from `src/`.
 
@@ -271,9 +310,10 @@ npm run typecheck     # tsc --noEmit
 npm test              # unit + real-http + component suites
 npm run build         # typecheck + both halves
 npm run watch         # esbuild watch for both halves
+npm run smoke         # after build: load lib/ artifacts and smoke host routes/config switching + client slot mounting
 ```
 
-**Test coverage:** input validation, output normalization, the enhancer against stubbed `ctx.llm` streams, a real-`node:http` route suite (loopback Host fence, disconnect abort, error envelopes), the loopback/Host fence units, prompt framing, config resolution, the undo stack, shortcut parsing, client settings, and React component tests locking the enhance → apply → undo flow (guards, stale marking, diverged-draft undo semantics).
+**Test coverage:** input validation, output normalization, the enhancer against stubbed `ctx.llm` streams, a real-`node:http` route suite (loopback Host fence, disconnect abort, error envelopes), the loopback/Host fence units, prompt framing, config resolution, the undo stack, shortcut parsing, client settings, and React component tests locking the enhance → apply → undo flow (guards, stale marking, diverged-draft undo semantics). Two integration suites cover composer enhancements: `tests/composer-integration.test.ts` exercises `composer*` defaults/mapping/paired and range validation, the status and model endpoints, `auto/on/off` conflict yielding and live switching, master-switch shutdown, degraded recovery from invalid live config, and missing-webServer tolerance; `tests/client-input-enhance.test.ts` checks that `inject` stays empty, 8-language dictionaries and every slot registration, style/width/single status probe on activation, full unload when the host disables the feature, and removing only the prediction slot on conflict yield.
 
 **Release process (maintainers):**
 
@@ -312,6 +352,11 @@ After installing and restarting `dsh web`:
 3. Empty input → refusal panel; a valid draft → preview with model info; Apply fills back; Undo restores; Copy works.
 4. `/enhance <text>` renders a copyable result without touching model history.
 5. All three model routes work: pinned settings pair, a session's model, and the harness default.
+6. Settings → 输入框增强 shows the card with the three prediction modes, the prediction model picker, and the history scope control; changes take effect without reloading the page.
+7. A typing pause shows a grey ghost suggestion; `Tab` accepts, `Alt+↓` cycles, `Esc` dismisses; switching to Off stops suggestions.
+8. `↑` / `↓` inside the composer recall this session's history; after switching to `Current workspace`, inputs from other sessions with the same cwd are recalled too.
+9. Both sides of the new-session composer expose width handles; dragging resizes the body and the preference persists.
+10. If the Profile still has `dsh-codex-ui`'s input prediction installed, this plugin yields under the default `auto`; set `composerPrediction` to `on` to take over.
 
 ## Acknowledgments
 
